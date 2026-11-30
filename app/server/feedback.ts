@@ -1,7 +1,7 @@
 // Feedback: what people send from the rail's Feedback button, and the issue
 // list owners and admins work through in the health space's feedback view.
 //
-// Row level security on miso.feedback (migration 0065 in the miso repo) is the
+// Row level security on miso.feedback (migration 0065 in the Tamari repo) is the
 // real gate, and every query here runs as the signed-in person: anyone who can
 // use the app inserts and reads back their own rows; admin+ read all of them and
 // set completed_at. The database stamps who sent an issue and who completed it

@@ -1,19 +1,26 @@
-# Deploys this twin to Vercel. Written by `miso init --runtime vercel`; the org owns the copy.
+# Deploys this twin to Vercel. Written by `tamari init --runtime vercel`; the org owns the copy.
 #
-# CI builds one exact thing: the Tamari release pinned in .miso/miso.yaml (`version:`) plus the
-# spaces in .miso/spaces/. Nobody deploys a working tree.
+# CI builds one exact thing: the Tamari release pinned in .tamari/tamari.yaml (`version:`) plus the
+# spaces in .tamari/spaces/. Nobody deploys a working tree.
 #
-#   push to main    -> production (built, answers a request, then gets the live address)
+#   push to main    -> production (built, answers a request, then gets the live address, unless
+#                      .tamari/production says another app holds production: see below)
 #   pull request    -> preview (uses the real database; teammates need a Vercel login)
 #   run by hand     -> production again for a commit on main (a re-run or a rollback)
 #
-# Moving to a new shell release is `miso update` (it rewrites `version:`), a pull request and a merge.
+# Moving to a new shell release is `tamari update` (it rewrites `version:`), a pull request and a merge.
+#
+# .tamari/production (optional) says which app may take the live address. Absent, or `tamari`: this
+# workflow promotes. Anything else (say `old-app`, while another pipeline still serves production):
+# production runs build, deploy and smoke test, then stop before promote and print the staged URL.
+# Changing the file is a push under .tamari/, so switching over is one merged pull request.
 #
 # Secrets (repository settings, Secrets and variables, Actions):
-#   MISO_SHELL_TOKEN    read-only access to the shell repo, which is private. A fine-grained token
-#                       whose resource owner is the shell repo's owner, limited to that repo, with
-#                       Repository permissions: Contents = Read-only (Metadata is added for you).
-#                       The workflow's own GITHUB_TOKEN can't read another private repo.
+#   TAMARI_SHELL_TOKEN    only if the shell repo is private: read-only access to it. A fine-grained
+#                       token whose resource owner is the shell repo's owner, limited to that repo,
+#                       with Repository permissions: Contents = Read-only (Metadata is added for
+#                       you). The workflow's own GITHUB_TOKEN can't read another private repo.
+#                       Leave it unset for a public shell (tamari-studio/tamari).
 #   VERCEL_TOKEN        a Vercel token for the account or team that owns the project
 #   VERCEL_ORG_ID       the team (or account) id, from .vercel/project.json after `vercel link`
 #   VERCEL_PROJECT_ID   the project id, from the same file
@@ -26,9 +33,9 @@ name: Deploy
 on:
   push:
     branches: [main]
-    paths: ['.miso/**', '.github/workflows/miso-deploy.yml']
+    paths: ['.tamari/**', '.github/workflows/tamari-deploy.yml']
   pull_request:
-    paths: ['.miso/**', '.github/workflows/miso-deploy.yml']
+    paths: ['.tamari/**', '.github/workflows/tamari-deploy.yml']
   workflow_dispatch:
     inputs:
       ref:
@@ -52,7 +59,7 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
-          # Otherwise this repo's token rides along as a git header and overrides MISO_SHELL_TOKEN.
+          # Otherwise this repo's token rides along as a git header and overrides TAMARI_SHELL_TOKEN.
           persist-credentials: false
       - name: Check the commit is on main
         if: github.event_name == 'workflow_dispatch'
@@ -71,43 +78,52 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('.miso/miso.yaml', '.miso/spaces/**/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('.tamari/tamari.yaml', '.tamari/spaces/**/bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
-      # The `miso` command lives in the shell, so the shell is fetched first, at the pinned tag.
+      # The `tamari` command lives in the shell, so the shell is fetched first, at the pinned tag.
       - name: Fetch the pinned shell
         id: pin
         env:
-          MISO_SHELL_TOKEN: ${{ secrets.MISO_SHELL_TOKEN }}
+          TAMARI_SHELL_TOKEN: ${{ secrets.TAMARI_SHELL_TOKEN }}
         run: |
-          repo=$(sed -n 's/^shell: *\([^ #]*\).*/\1/p' .miso/miso.yaml)
-          tag=$(sed -n 's/^version: *\([^ #]*\).*/\1/p' .miso/miso.yaml)
+          repo=$(sed -n 's/^shell: *\([^ #]*\).*/\1/p' .tamari/tamari.yaml)
+          tag=$(sed -n 's/^version: *\([^ #]*\).*/\1/p' .tamari/tamari.yaml)
           if [ -z "$repo" ] || [ -z "$tag" ] || [ "$tag" = none ]; then
-            echo "::error::.miso/miso.yaml needs a shell: and a version: (run \`miso update\` and commit it)."
+            echo "::error::.tamari/tamari.yaml needs a shell: and a version: (run \`tamari update\` and commit it)."
             exit 1
           fi
-          if [ -z "$MISO_SHELL_TOKEN" ]; then
-            echo "::error::The secret MISO_SHELL_TOKEN is not set. The shell repo $repo is private: add a read-only token for it (see the top of this file)."
+          # Without a token the clone is anonymous, which works for a public shell.
+          auth=()
+          if [ -n "$TAMARI_SHELL_TOKEN" ]; then
+            basic=$(printf 'x-access-token:%s' "$TAMARI_SHELL_TOKEN" | base64 | tr -d '\n')
+            echo "::add-mask::$basic"
+            auth=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic")
+          fi
+          # GIT_TERMINAL_PROMPT=0: a private repo without a token fails at once instead of asking.
+          if ! GIT_TERMINAL_PROMPT=0 git "${auth[@]}" clone --quiet --depth 1 --branch "$tag" "https://github.com/$repo.git" .tamari/vercel; then
+            if [ -z "$TAMARI_SHELL_TOKEN" ]; then
+              echo "::error::Could not clone $repo $tag without a token. If the shell repo is private, add the secret TAMARI_SHELL_TOKEN (see the top of this file); otherwise check that the tag exists."
+            else
+              echo "::error::Could not clone $repo $tag with TAMARI_SHELL_TOKEN. Check that the tag exists and that the token can read the repo and has not expired."
+            fi
             exit 1
           fi
-          auth=$(printf 'x-access-token:%s' "$MISO_SHELL_TOKEN" | base64 -w0)
-          echo "::add-mask::$auth"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            clone --quiet --depth 1 --branch "$tag" "https://github.com/$repo.git" .miso/vercel
           echo "shell=$repo" >> "$GITHUB_OUTPUT"
           echo "version=$tag" >> "$GITHUB_OUTPUT"
-      # Puts the org's spaces into the shell as real files and builds it: the gate. It writes dist/
-      # (the client) and api/_generated/ (the API with every space's server functions).
+      # Puts the org's spaces and packages into the shell as real files, applies tamari.yaml's hosting:
+      # to its vercel.json, and builds it: the gate. It writes dist/ (the client) and api/_generated/
+      # (the API with every space's server functions).
       - name: Prepare and build
         env:
-          MISO_SHELL_TOKEN: ${{ secrets.MISO_SHELL_TOKEN }}
-        run: bun .miso/vercel/cli/miso.ts vercel prepare --build
+          TAMARI_SHELL_TOKEN: ${{ secrets.TAMARI_SHELL_TOKEN }}
+        run: bun .tamari/vercel/cli/tamari.ts vercel prepare --build
       - run: bun run typecheck
-        working-directory: .miso/vercel
+        working-directory: .tamari/vercel
       - name: Deploy
         id: deploy
         # A fork's pull request has no secrets: the gate above still runs, the deploy is skipped.
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        working-directory: .miso/vercel
+        working-directory: .tamari/vercel
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -131,6 +147,14 @@ jobs:
           body=$(vercel curl "$url/api/config" "${scope[@]}")
           echo "$body" | grep -q '"supabaseUrl"' || { echo "::error::$url/api/config did not return the app config: $body"; exit 1; }
           if [ "$PROD" = true ]; then
+            # Who holds production: .tamari/production absent or `tamari` means this workflow.
+            holder=""
+            [ -f "$GITHUB_WORKSPACE/.tamari/production" ] && holder=$(tr -d '[:space:]' < "$GITHUB_WORKSPACE/.tamari/production")
+            if [ -n "$holder" ] && [ "$holder" != tamari ]; then
+              echo "Staged, not promoted (.tamari/production = $holder): $url" >> "$GITHUB_STEP_SUMMARY"
+              echo "::notice::Staged, not promoted (.tamari/production = $holder): $url"
+              exit 0
+            fi
             vercel promote "$url" "${scope[@]}" --yes
             echo "Production: $url (twin ${sha::7}, shell $SHELL_VERSION)" >> "$GITHUB_STEP_SUMMARY"
           else

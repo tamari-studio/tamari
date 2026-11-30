@@ -1,12 +1,13 @@
 // What the hosted app can show: every space listed in spaces.json and every
-// view and widget in its `.miso/` folder. Read from the repo at build time;
+// view and widget in its `.tamari/` folder (`.miso/` in a repo from before the rename). Read from the repo at build time;
 // the result ships inside the server bundle, so nothing reads the repo at request
 // time. The browser gets the part a person sees from GET /api/catalog, after sign-in.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ts from 'typescript'
 import { isTier } from '../vendor/dto-core/tier'
-import type { Catalog, CatalogApplet, CatalogSpace, WidgetSize } from './types'
+import { spaceDirName, spaceDirPath } from './space-dir'
+import type { Catalog, CatalogApplet, CatalogSpace, SpaceTourStep, WidgetSize } from './types'
 
 type SpacesFile = {
   spaces: { folder: string; id: string; slug: string; previousSlugs?: string[]; minTier?: string; draft?: boolean; createdBy?: string; draftOf?: string; baseCommit?: string }[]
@@ -28,12 +29,13 @@ export function readSpacesFile(root: string): SpacesFile {
   return JSON.parse(readFileSync(join(root, 'spaces.json'), 'utf8')) as SpacesFile
 }
 
-export function misoDir(root: string, folder: string): string {
-  return join(root, 'workspaces', folder, '.miso')
+/** A space's code directory: `.tamari/`, or `.miso/` when that is what the space still has. */
+export function tamariDir(root: string, folder: string): string {
+  return spaceDirPath(join(root, 'workspaces', folder))
 }
 
 export function readWorkspaceJson(root: string, folder: string): WorkspaceJson {
-  const path = join(misoDir(root, folder), '.workspace.json')
+  const path = join(tamariDir(root, folder), '.workspace.json')
   if (!existsSync(path)) return {}
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as WorkspaceJson
@@ -109,7 +111,7 @@ function titleFromName(name: string): string {
 }
 
 export function listApplets(root: string, folder: string, kind: 'view' | 'widget'): CatalogApplet[] {
-  const dir = join(misoDir(root, folder), kind === 'view' ? 'views' : 'widgets')
+  const dir = join(tamariDir(root, folder), kind === 'view' ? 'views' : 'widgets')
   if (!existsSync(dir)) return []
   const applets: CatalogApplet[] = []
   for (const file of readdirSync(dir).sort()) {
@@ -123,7 +125,7 @@ export function listApplets(root: string, folder: string, kind: 'view' | 'widget
       folder,
       name,
       kind,
-      file: `workspaces/${folder}/.miso/${kind === 'view' ? 'views' : 'widgets'}/${file}`,
+      file: `workspaces/${folder}/${spaceDirName(join(root, 'workspaces', folder))}/${kind === 'view' ? 'views' : 'widgets'}/${file}`,
       title: typeof config.title === 'string' ? config.title : titleFromName(name),
       requiredEnv: stringList(config.requiredEnv) ?? []
     }
@@ -144,10 +146,69 @@ export function listApplets(root: string, folder: string, kind: 'view' | 'widget
   return applets
 }
 
+// A space's tour, `.tamari/tour.json` (`.miso/` in a space from before the rename): { "steps": [{ "view": "posts", "title": "Posts", "text": "…" }] }.
+// Plain text, short: a card is a title and one or two sentences. A mistake fails the build, like a
+// minTier typo, except in a member's draft, whose tour is then left out (a draft never breaks the
+// build for everyone).
+export const TOUR_STEPS_MAX = 12
+export const TOUR_TITLE_MAX = 60
+export const TOUR_TEXT_MAX = 300
+
+export function readSpaceTour(root: string, folder: string, views: readonly string[]): SpaceTourStep[] | undefined {
+  const file = `workspaces/${folder}/${spaceDirName(join(root, 'workspaces', folder))}/tour.json`
+  const path = join(tamariDir(root, folder), 'tour.json')
+  if (!existsSync(path)) return undefined
+  let raw: unknown
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    throw new Error(`${file}: isn't valid JSON.`)
+  }
+  return parseSpaceTour(raw, views, file)
+}
+
+export function parseSpaceTour(raw: unknown, views: readonly string[], file = 'tour.json'): SpaceTourStep[] {
+  const steps = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as { steps?: unknown }).steps : undefined
+  if (!Array.isArray(steps) || steps.length === 0) throw new Error(`${file}: needs "steps", a list of { "view", "title", "text" }.`)
+  if (steps.length > TOUR_STEPS_MAX) throw new Error(`${file}: has ${steps.length} steps; a tour has at most ${TOUR_STEPS_MAX}.`)
+  return steps.map((step: unknown, i) => {
+    const where = `${file}: step ${i + 1}`
+    if (!step || typeof step !== 'object' || Array.isArray(step)) throw new Error(`${where} isn't an object.`)
+    const { view, title, text } = step as Record<string, unknown>
+    const words = (value: unknown, name: string, max: number) => {
+      const text = typeof value === 'string' ? value.trim() : ''
+      if (!text) throw new Error(`${where} needs a "${name}".`)
+      if (text.length > max) throw new Error(`${where}: "${name}" is longer than ${max} characters.`)
+      return text
+    }
+    const out: SpaceTourStep = { title: words(title, 'title', TOUR_TITLE_MAX), text: words(text, 'text', TOUR_TEXT_MAX) }
+    if (view !== undefined) {
+      if (typeof view !== 'string' || (view !== 'widgets' && !views.includes(view))) {
+        throw new Error(`${where}: "view" ${JSON.stringify(view)} isn't a view of this space (${['widgets', ...views].join(', ')}).`)
+      }
+      out.view = view
+    }
+    return out
+  })
+}
+
+function spaceTour(root: string, folder: string, draft: boolean): SpaceTourStep[] | undefined {
+  if (!existsSync(join(tamariDir(root, folder), 'tour.json'))) return undefined
+  const views = listApplets(root, folder, 'view').map(a => a.name)
+  try {
+    return readSpaceTour(root, folder, views)
+  } catch (err) {
+    if (!draft) throw err
+    console.warn(`${(err as Error).message} The draft's tour is left out.`)
+    return undefined
+  }
+}
+
 export function scanCatalog(root: string): Catalog {
   const { spaces: listed } = readSpacesFile(root)
   const spaces: CatalogSpace[] = listed.map((space, position) => {
     const ws = readWorkspaceJson(root, space.folder)
+    const tour = spaceTour(root, space.folder, space.draft === true)
     // A typo here would quietly show the space to everyone, so it fails the build.
     if (space.minTier !== undefined && !isTier(space.minTier)) {
       throw new Error(`spaces.json: ${space.folder} has minTier "${space.minTier}", which isn't a tier.`)
@@ -161,6 +222,7 @@ export function scanCatalog(root: string): Catalog {
       name: ws.name ?? titleFromName(space.folder),
       theme: ws.theme ?? {},
       ...(ws.icon ? { icon: ws.icon } : {}),
+      ...(tour ? { tour } : {}),
       ...(space.minTier ? { minTier: space.minTier } : {}),
       ...(space.draft === true
         ? { draft: true as const, ...(space.createdBy ? { createdBy: space.createdBy } : {}), ...(space.draftOf ? { draftOf: space.draftOf } : {}), ...(space.baseCommit ? { baseCommit: space.baseCommit } : {}) }

@@ -1,7 +1,7 @@
 /*
- * Theme tokens and texture utilities, copied from miso (client/theme.css) so
+ * Theme tokens and texture utilities, copied from Tamari (client/theme.css) so
  * space views and widgets render with the same utilities here as in local
- * miso. The CSS variables themselves are declared in base.css.
+ * Tamari. The CSS variables themselves are declared in base.css.
  */
 
 @theme inline {

@@ -1,6 +1,6 @@
 // The Members screen: who is in the workspace, what tier they hold, and (for
 // owners) when they last used the app. Admins and owners also delete someone's
-// account outright (app.member_erase, migration 0146 in the miso repo), by the
+// account outright (app.member_erase, migration 0146 in the Tamari repo), by the
 // same rules as changing their tier.
 //
 // Tiers are app.tier on app.app_user, the shared-data tiers, not the hosted-app

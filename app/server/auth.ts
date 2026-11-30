@@ -1,7 +1,7 @@
 // Every /api route except /api/config needs a signed-in member.
 // The browser signs in with Supabase Auth and sends its access token as a
 // Bearer header; `<img>`-style requests that can't set headers use the
-// `miso_token` cookie the client mirrors the same token into.
+// `tamari_token` cookie the client mirrors the same token into.
 import { createClient, isAuthRetryableFetchError, type AuthError } from '@supabase/supabase-js'
 import type { MiddlewareHandler } from 'hono'
 import { getCookie } from 'hono/cookie'
@@ -57,7 +57,9 @@ function claimedUserId(token: string): string | null {
   }
 }
 
-export const TOKEN_COOKIE = 'miso_token'
+export const TOKEN_COOKIE = 'tamari_token'
+/** The cookie's name before the rename; a browser that has not reloaded since still sends it. */
+export const LEGACY_TOKEN_COOKIE = 'miso_token'
 
 function tokenFrom(header: string | undefined, cookie: string | undefined): string | null {
   const bearer = header?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim()
@@ -118,7 +120,7 @@ export async function verifyToken(token: string): Promise<AuthedUser | 'unauthen
 }
 
 export const requireUser: MiddlewareHandler<AuthEnv> = async (c, next) => {
-  const token = tokenFrom(c.req.header('authorization'), getCookie(c, TOKEN_COOKIE))
+  const token = tokenFrom(c.req.header('authorization'), getCookie(c, TOKEN_COOKIE) ?? getCookie(c, LEGACY_TOKEN_COOKIE))
   if (!token) return c.json({ error: `Sign in to use ${APP_NAME}.` }, 401)
   const result = await verifyToken(token)
   if (result === 'unauthenticated') return c.json({ error: 'Your session expired. Sign in again.' }, 401)

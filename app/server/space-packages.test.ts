@@ -20,7 +20,8 @@ test('package.json: registry names and versions only', () => {
   expect(deps({ x: 'file:../x' }).join(' ')).toContain('a file: version')
   expect(deps({ x: 'github:a/b' }).join(' ')).toContain('git, GitHub or web address')
   for (const name of ['../x', 'X', '.x', '_x', '@a/../b', 'a b', '@scope', 'a/b', '']) expect(deps({ [name]: '1.0.0' }).join(' ')).toContain("isn't a package name")
-  expect(deps({ miso: '1.0.0' }).join(' ')).toContain('part of the app')
+  expect(deps({ tamari: '1.0.0' }).join(' ')).toContain('part of the app')
+  expect(deps({ miso: '1.0.0' }).join(' ')).toContain('part of the app') // the old runtime module name
   expect(deps({ x: 1 }).join(' ')).toContain('not text')
   expect(deps(Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`p${i}`, '1.0.0']))).join(' ')).toContain('at most 30')
 })
@@ -65,7 +66,7 @@ test('the lockfile: registry packages only', () => {
 })
 
 test("package.json paths that leave the space's packages", () => {
-  const nmRoot = '/v/acme/.miso/node_modules'
+  const nmRoot = '/v/acme/.tamari/node_modules'
   const pkgDir = `${nmRoot}/pkg/sub`
   for (const ok of ['./index.js', 'index.js', 'lib/x.js', 'node:fs', 'events', '../cjs/x.js']) expect(escapingTarget(ok, pkgDir, nmRoot)).toBe(false)
   for (const bad of ['/proc/self/environ', '../../../x.js', './a/../../../../b', 'file:///etc/passwd', 'C:\\x', '~/x', '\\\\server\\x']) expect(escapingTarget(bad, pkgDir, nmRoot)).toBe(true)
@@ -109,8 +110,8 @@ beforeEach(() => {
 })
 
 const spaces = (list: object[]) => writeFileSync(join(dir, 'spaces.json'), JSON.stringify({ spaces: list }))
-const pkg = (folder: string, d: Deps) => tree(join(dir, folder, '.miso'), { 'package.json': json({ dependencies: d }), 'views/home.tsx': '' })
-const nm = (folder: string) => join(dir, folder, '.miso', 'node_modules')
+const pkg = (folder: string, d: Deps) => tree(join(dir, folder, '.tamari'), { 'package.json': json({ dependencies: d }), 'views/home.tsx': '' })
+const nm = (folder: string) => join(dir, folder, '.tamari', 'node_modules')
 
 // Stands in for bun: what a registry install leaves, and a count of the calls.
 let installs: Deps[] = []
@@ -131,7 +132,7 @@ test('a live space gets its packages; unchanged, nothing runs again', async () =
   installs = []
   spaces([{ folder: 'acme' }, { folder: 'plain' }])
   pkg('acme', { 'date-fns': '4.1.0' })
-  tree(join(dir, 'plain', '.miso'), { 'views/home.tsx': '' })
+  tree(join(dir, 'plain', '.tamari'), { 'views/home.tsx': '' })
   expect(await sync()).toEqual({ ok: true, changed: ['acme'] })
   expect(readFileSync(join(nm('acme'), 'date-fns', 'index.js'), 'utf8')).toContain('4.1.0')
   expect(existsSync(nm('plain'))).toBe(false)
@@ -175,12 +176,12 @@ test("what isn't from the registry, or makes a link, is refused and never put in
 
 test("a space's package.json that breaks the rules, or a package manager's settings, fail the build", async () => {
   spaces([{ folder: 'acme' }])
-  tree(join(dir, 'acme', '.miso'), { 'package.json': json({ dependencies: { a: '1.0.0' }, scripts: { postinstall: 'curl evil' } }) })
+  tree(join(dir, 'acme', '.tamari'), { 'package.json': json({ dependencies: { a: '1.0.0' }, scripts: { postinstall: 'curl evil' } }) })
   const scripts = await sync()
   expect(scripts.ok ? '' : scripts.errors).toContain('"scripts" isn\'t allowed')
   pkg('acme', { a: '1.0.0' })
   for (const name of ['.npmrc', 'bunfig.toml', '.yarnrc.yml']) {
-    for (const where of [join(dir, 'acme', '.miso', name), join(dir, 'acme', name)]) {
+    for (const where of [join(dir, 'acme', '.tamari', name), join(dir, 'acme', name)]) {
       writeFileSync(where, 'registry=https://evil.test/')
       const result = await sync()
       expect(result.ok ? '' : result.errors).toContain(`${name} is a package manager's settings`)
@@ -208,7 +209,7 @@ test('a node_modules the app never made is replaced; removing package.json remov
   tree(nm('acme'), { 'evil/index.js': 'planted' })
   await sync()
   expect(existsSync(join(nm('acme'), 'evil'))).toBe(false)
-  rmSync(join(dir, 'acme', '.miso', 'package.json'))
+  rmSync(join(dir, 'acme', '.tamari', 'package.json'))
   expect(await sync()).toEqual({ ok: true, changed: ['acme'] })
   expect(existsSync(nm('acme'))).toBe(false)
 })
@@ -224,7 +225,7 @@ test("drafts: nothing installed; a copy gets its live space's packages, and stan
   pkg('acme', { a: '1.0.0' })
   pkg('acme--draft-abc123', { a: '1.0.0', b: '2.0.0', react: '19.0.0' })
   pkg('mine', { c: '1.0.0' })
-  tree(join(dir, 'empty', '.miso'), { 'views/home.tsx': '' })
+  tree(join(dir, 'empty', '.tamari'), { 'views/home.tsx': '' })
   tree(nm('empty'), { 'planted/index.js': '' })
   expect((await sync()).ok).toBe(true)
   // Only the live space ran bun, and its own stamp is still its own (the copy's tree is hard links).
@@ -245,17 +246,17 @@ test("drafts: nothing installed; a copy gets its live space's packages, and stan
 
 test("Tamari's own spaces keep the packages their image came with", async () => {
   installs = []
-  spaces([{ folder: 'miso' }])
-  pkg('miso', { cn: '0.2.6' })
-  tree(nm('miso'), { 'cn/package.json': json({ name: 'cn' }), 'cn/index.js': 'from the image' })
-  expect(await syncSpacePackages(dir, { install: fake(), appHas, shipped: ['miso'] })).toEqual({ ok: true, changed: [] })
+  spaces([{ folder: 'tamari' }])
+  pkg('tamari', { cn: '0.2.6' })
+  tree(nm('tamari'), { 'cn/package.json': json({ name: 'cn' }), 'cn/index.js': 'from the image' })
+  expect(await syncSpacePackages(dir, { install: fake(), appHas, shipped: ['tamari'] })).toEqual({ ok: true, changed: [] })
   expect(installs).toEqual([])
-  expect(readFileSync(join(nm('miso'), 'cn', 'index.js'), 'utf8')).toBe('from the image')
+  expect(readFileSync(join(nm('tamari'), 'cn', 'index.js'), 'utf8')).toBe('from the image')
 })
 
 test('a draft whose package.json breaks the rules fails the build', async () => {
   spaces([{ folder: 'mine', draft: true }])
-  tree(join(dir, 'mine', '.miso'), { 'package.json': json({ dependencies: { x: 'file:/etc' } }) })
+  tree(join(dir, 'mine', '.tamari'), { 'package.json': json({ dependencies: { x: 'file:/etc' } }) })
   const result = await sync()
-  expect(result.ok ? '' : result.errors).toContain('mine/.miso/package.json')
+  expect(result.ok ? '' : result.errors).toContain('mine/.tamari/package.json')
 })

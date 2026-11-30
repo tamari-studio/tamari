@@ -1,4 +1,4 @@
-// `apiFetch` from the `miso` module: lets a view call the hosted API's own routes (for example
+// `apiFetch` from the `tamari` module: lets a view call the hosted API's own routes (for example
 // POST /api/gmail/connect) as the signed-in member. Same token handling as rpc.ts, but only for
 // this app's /api/ routes, so a view can never aim the member's bearer token at another origin.
 import { accessToken } from './session'

@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { listApplets } from '../lib/catalog'
+import { spaceDirPath } from '../lib/space-dir'
 import { waitForBuild as defaultWait, type BuildStatus } from './build-status'
 import {
   applyApproval,
@@ -23,6 +24,7 @@ import {
 import { authorLine, FileRefusal, readSpacesFile, runChange, SPACES_DIR, type Author, type ChangeResult, type SpaceEntry } from './space-files'
 import { spacesGit } from './spaces-volume'
 import type { Db } from './supabase'
+import { REASON_CODES, type ReasonCode } from '../lib/types'
 
 export type ProposalRow = {
   id: string
@@ -39,6 +41,9 @@ export type ProposalRow = {
   reviewed_commit: string
   decided_by: string | null
   reason: string | null
+  reason_code: ReasonCode | null
+  origin: 'person' | 'agent'
+  evidence: string[] | null
   created_at: string
   decided_at: string | null
 }
@@ -50,7 +55,7 @@ export type Flow = {
   askForBuild?: () => void
 }
 
-const COLUMNS = 'id, kind, space_id, draft_space_id, draft_folder, summary, visibility, author, author_line, status, base_commit, reviewed_commit, decided_by, reason, created_at, decided_at'
+const COLUMNS = 'id, kind, space_id, draft_space_id, draft_folder, summary, visibility, author, author_line, status, base_commit, reviewed_commit, decided_by, reason, reason_code, origin, evidence, created_at, decided_at'
 export const REASON_MAX = 500
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -86,8 +91,10 @@ export async function loadProposal(db: Db, id: unknown): Promise<ProposalRow> {
  */
 export async function submitProposal(
   { db, dir = SPACES_DIR }: Flow,
-  { entry, userId, author, summary, visibility }: { entry: SpaceEntry; userId: string; author: Author; summary: string; visibility?: 'team' | 'everyone' }
+  { entry, userId, author, summary, visibility, origin, evidence }: { entry: SpaceEntry; userId: string; author: Author; summary: string; visibility?: 'team' | 'everyone'; origin?: unknown; evidence?: unknown }
 ): Promise<ProposalRow> {
+  const made = checkOrigin(origin)
+  const lines = checkEvidence(evidence)
   if (entry.draft !== true || entry.createdBy !== userId) throw new FileRefusal('Only your own drafts are sent as proposals.')
   const copy = entry as Partial<CopyEntry>
   const live = copy.draftOf ? readSpacesFile(dir).find(s => s.folder === copy.draftOf && !s.draft) : undefined
@@ -108,7 +115,10 @@ export async function submitProposal(
       author: userId,
       author_line: authorLine(author),
       base_commit: copy.draftOf ? copy.baseCommit : null,
-      reviewed_commit: head(dir)
+      reviewed_commit: head(dir),
+      // Left out when not given, so a database from before these columns still takes a person's proposal.
+      ...(made === 'agent' ? { origin: made } : {}),
+      ...(lines ? { evidence: lines } : {})
     })
     .select(COLUMNS)
     .single<ProposalRow>()
@@ -118,14 +128,14 @@ export async function submitProposal(
 }
 
 /**
- * The draft's row in miso.spaces. The app adds a new spaces.json entry's row when it first loads a
+ * The draft's row in miso.spaces (the database schema keeps its old name). The app adds a new spaces.json entry's row when it first loads a
  * workspace after the build that has it (app.ts, syncCatalogSpaces), which a member working only
  * through MCP may not have caused yet, and the instance answering may still be the one from before
  * the build. The proposal points at the row, and approving a publication changes it, so it is made
  * here the same way (miso.sync_spaces: only a missing row is added; an existing one keeps its own).
  */
 async function ensureDraftRow(db: Db, entry: SpaceEntry, parentId: string | null, dir: string): Promise<void> {
-  const ws = join(dir, entry.folder, '.miso', '.workspace.json')
+  const ws = join(spaceDirPath(join(dir, entry.folder)), '.workspace.json')
   const meta = existsSync(ws) ? (JSON.parse(readFileSync(ws, 'utf8')) as { name?: string; icon?: string }) : {}
   const { data, error } = await db.rpc('sync_spaces', {
     p_spaces: [
@@ -239,12 +249,47 @@ export function checkReason(raw: unknown): string {
   return reason
 }
 
-/** Rejects with a reason the author sees. The draft stays theirs to change and send again. */
-export async function rejectProposal({ db }: Flow, { id, adminId, reason }: { id: string; adminId: string; reason: unknown }): Promise<ProposalRow> {
-  const why = checkReason(reason)
+/** One of REASON_CODES, or null when none was picked. */
+export function checkReasonCode(raw: unknown): ReasonCode | null {
+  if (raw === undefined || raw === null || raw === '') return null
+  if (typeof raw !== 'string' || !(REASON_CODES as readonly string[]).includes(raw)) throw new FileRefusal(`A reason code is one of: ${REASON_CODES.join(', ')}.`)
+  return raw as ReasonCode
+}
+
+export function checkOrigin(raw: unknown): 'person' | 'agent' {
+  if (raw === undefined || raw === null) return 'person'
+  if (raw !== 'person' && raw !== 'agent') throw new FileRefusal('origin is "person" or "agent".')
+  return raw
+}
+
+export const EVIDENCE_MAX = 20
+export const EVIDENCE_LINE_MAX = 300
+
+/** An agent's evidence: 1 to 20 lines of text, each on one line and cut to 300 characters. */
+export function checkEvidence(raw: unknown): string[] | null {
+  if (raw === undefined || raw === null) return null
+  const refusal = `evidence is 1 to ${EVIDENCE_MAX} short lines of text.`
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > EVIDENCE_MAX || raw.some(line => typeof line !== 'string')) throw new FileRefusal(refusal)
+  const lines = (raw as string[]).map(line => line.replace(/\s+/g, ' ').trim().slice(0, EVIDENCE_LINE_MAX)).filter(Boolean)
+  if (!lines.length) throw new FileRefusal(refusal)
+  return lines
+}
+
+/**
+ * Rejects with a reason the author sees: a code picked with one click, the admin's own words, or
+ * both. The draft stays theirs to change and send again.
+ */
+export async function rejectProposal(
+  { db }: Flow,
+  { id, adminId, reason, reasonCode }: { id: string; adminId: string; reason: unknown; reasonCode?: unknown }
+): Promise<ProposalRow> {
+  const code = checkReasonCode(reasonCode)
+  // With a code the words are optional; "other" says nothing by itself, so it needs them.
+  const said = typeof reason === 'string' && reason.trim() !== ''
+  const why = said || code === null || code === 'other' ? checkReason(reason) : null
   const p = await loadProposal(db, id)
   mustBeOpen(p)
-  return decide(db, p.id, { status: 'rejected', decided_by: adminId, reason: why })
+  return decide(db, p.id, { status: 'rejected', decided_by: adminId, reason: why, ...(code ? { reason_code: code } : {}) })
 }
 
 /** The author takes their proposal back; the draft stays. */

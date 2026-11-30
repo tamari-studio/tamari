@@ -9,7 +9,7 @@ export function isStaleBuildError(error: unknown): boolean {
   return error instanceof Error && STALE_BUILD.test(error.message)
 }
 
-const GUARD_KEY = 'miso:stale-build-reload-at'
+const GUARD_KEY = 'tamari:stale-build-reload-at'
 const GUARD_MS = 60_000
 
 type GuardStorage = Pick<Storage, 'getItem' | 'setItem'>

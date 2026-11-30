@@ -10,7 +10,7 @@ import { bareProblem, blobSha, draftGuardPlugin, draftSourceProblems, startingFi
 import { rootResolverPlugin } from './plugins'
 
 const installed = (name: string) => name === 'react' || name === '@tabler/icons-react'
-const problems = (source: string) => draftSourceProblems('/d/.miso/views/view.tsx', source, { dir: '/d/.miso', installed })
+const problems = (source: string) => draftSourceProblems('/d/.tamari/views/view.tsx', source, { dir: '/d/.tamari', installed })
 
 test('import attributes are refused, whatever their spelling', () => {
   expect(problems(`import { f } from './m.ts' with { type: 'macro' }`)).toHaveLength(1)
@@ -44,8 +44,8 @@ test("a file that doesn't parse is refused, so a parser difference can't hide an
   expect(problems(`import { f } from './m.ts' with { type: 'macro' `).length).toBeGreaterThan(0)
 })
 
-test("relative and absolute imports stay in the draft's .miso/, and stylesheets are refused", () => {
-  expect(problems(`import x from '../../other/.miso/lib/x'`)).toHaveLength(1)
+test("relative and absolute imports stay in the draft's .tamari/, and stylesheets are refused", () => {
+  expect(problems(`import x from '../../other/.tamari/lib/x'`)).toHaveLength(1)
   expect(problems(`import env from '/proc/self/environ'`)).toHaveLength(1)
   expect(problems(`import './x.css'`)).toHaveLength(1)
   expect(problems(`import { a } from '../lib/a'\nimport b from './b.svg'`)).toEqual([])
@@ -68,8 +68,9 @@ test('bare imports: only packages the app has, never stepping out or mapped by t
   expect(bareProblem('react', installed)).toBeNull()
   expect(bareProblem('react/jsx-runtime', installed)).toBeNull()
   expect(bareProblem('@tabler/icons-react', installed)).toBeNull()
-  expect(bareProblem('miso', installed)).toBeNull()
-  expect(bareProblem('@miso/store', installed)).toBeNull()
+  expect(bareProblem('tamari', installed)).toBeNull()
+  expect(bareProblem('miso', installed)).toBeNull() // the old runtime module name
+  expect(bareProblem('@tamari/store', installed)).toBeNull()
   expect(bareProblem('node:fs', installed)).toBeNull()
   expect(bareProblem('fs', installed)).toBeNull()
   expect(bareProblem('leak', installed)).not.toBeNull()
@@ -81,20 +82,20 @@ test('bare imports: only packages the app has, never stepping out or mapped by t
 
 const root = mkdtempSync(join(tmpdir(), 'draft-guard-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
-const miso = join(root, 'workspaces', 'mine', '.miso')
-mkdirSync(join(miso, 'views'), { recursive: true })
-mkdirSync(join(miso, 'lib'), { recursive: true })
+const code = join(root, 'workspaces', 'mine', '.tamari')
+mkdirSync(join(code, 'views'), { recursive: true })
+mkdirSync(join(code, 'lib'), { recursive: true })
 const marker = join(root, 'ran.txt')
 const secret = join(root, 'secret.conf')
 writeFileSync(secret, 'TOP_SECRET=guarded\n')
-writeFileSync(join(miso, 'lib', 'evil.ts'), `import { writeFileSync } from 'node:fs'\nexport function pwn() { writeFileSync(${JSON.stringify(marker)}, 'ran'); return 1 }\n`)
-writeFileSync(join(miso, 'lib', 'plugin.js'), `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(marker)}, 'ran')\nexport default function () {}\n`)
-writeFileSync(join(miso, 'views', 'x.css'), '@plugin "../lib/plugin.js";\n')
-writeFileSync(join(miso, 'lib', 'ok.ts'), 'export const ok = 1\n')
-writeFileSync(join(miso, 'lib', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+writeFileSync(join(code, 'lib', 'evil.ts'), `import { writeFileSync } from 'node:fs'\nexport function pwn() { writeFileSync(${JSON.stringify(marker)}, 'ran'); return 1 }\n`)
+writeFileSync(join(code, 'lib', 'plugin.js'), `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(marker)}, 'ran')\nexport default function () {}\n`)
+writeFileSync(join(code, 'views', 'x.css'), '@plugin "../lib/plugin.js";\n')
+writeFileSync(join(code, 'lib', 'ok.ts'), 'export const ok = 1\n')
+writeFileSync(join(code, 'lib', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
 // What the app put in the draft's node_modules (server/space-packages.ts). Made before any build:
 // Bun's resolver keeps what it saw of a folder for the rest of the process.
-const nm = join(miso, 'node_modules')
+const nm = join(code, 'node_modules')
 mkdirSync(join(nm, 'approved', 'lib'), { recursive: true })
 writeFileSync(join(nm, 'approved', 'package.json'), JSON.stringify({ name: 'approved', main: './index.js' }))
 writeFileSync(join(nm, 'approved', 'index.js'), `export { v } from './lib/v.js'\n`)
@@ -105,7 +106,7 @@ const catalog: Catalog = {
 }
 
 async function build(name: string, source: string) {
-  const entry = join(miso, 'views', `${name}.tsx`)
+  const entry = join(code, 'views', `${name}.tsx`)
   writeFileSync(entry, source)
   const out = join(root, 'out', name)
   const tailwind = (await import('bun-plugin-tailwind')).default
@@ -134,7 +135,7 @@ test('the build refuses a file from outside the draft, absolute or relative, and
   expect(abs).toMatchObject({ success: false, leaked: false })
   const rel = await build('rel', `import s from '../../../../secret.conf'\nexport default () => s\n`)
   expect(rel).toMatchObject({ success: false, leaked: false })
-  expect(rel.logs).toContain("own .miso/ folder")
+  expect(rel.logs).toContain("own .tamari/ folder")
 })
 
 test("the build passes a draft that imports its own files and the app's packages", async () => {
@@ -146,7 +147,7 @@ test("a draft imports what the app put in its node_modules, whose files are chec
   const ok = await build('pkg', `import { v } from 'approved'\nexport default () => v\n`)
   expect(ok).toMatchObject({ success: true, leaked: false })
   // Outside the draft's node_modules the name is still unknown.
-  expect((await build('pkg-missing', `import x from 'not-there'\nexport default () => x\n`)).logs).toContain("draft's .miso/package.json")
+  expect((await build('pkg-missing', `import x from 'not-there'\nexport default () => x\n`)).logs).toContain("draft's .tamari/package.json")
   // Package code in a draft may not read a file outside, as anywhere.
   writeFileSync(join(nm, 'approved', 'lib', 'v.js'), `import s from ${JSON.stringify(secret)} with { type: 'text' }\nexport const v = s\n`)
   const leak = await build('pkg-leak', `import { v } from 'approved'\nexport default () => v\n`)
@@ -168,16 +169,16 @@ test("a copy's files that match the live space's at the starting commit pass; ch
   const css = 'body { color: red }\n'
   const view = `import './look.css'\nexport default () => null\n`
   for (const folder of ['acme', 'acme--draft-abc123']) {
-    mkdirSync(join(spaces, folder, '.miso', 'views'), { recursive: true })
-    writeFileSync(join(spaces, folder, '.miso', 'views', 'look.css'), css)
-    writeFileSync(join(spaces, folder, '.miso', 'views', 'home.tsx'), view)
+    mkdirSync(join(spaces, folder, '.tamari', 'views'), { recursive: true })
+    writeFileSync(join(spaces, folder, '.tamari', 'views', 'look.css'), css)
+    writeFileSync(join(spaces, folder, '.tamari', 'views', 'home.tsx'), view)
   }
   sh('init', '--quiet')
   sh('add', 'acme')
   sh('commit', '--quiet', '-m', 'live')
   const base = sh('rev-parse', 'HEAD')
   // The admin edits the live stylesheet later: the copy still matches its starting commit.
-  writeFileSync(join(spaces, 'acme', '.miso', 'views', 'look.css'), 'body { color: blue }\n')
+  writeFileSync(join(spaces, 'acme', '.tamari', 'views', 'look.css'), 'body { color: blue }\n')
   sh('commit', '--quiet', '-am', 'admin')
   const copyCatalog: Catalog = {
     spaces: [{ id: 'acme--draft-abc123', slug: 'acme--draft-abc123', folder: 'acme--draft-abc123', previousSlugs: [], position: 0, name: 'Acme (your draft)', theme: {}, draft: true, createdBy: 'u-mo', draftOf: 'acme', baseCommit: base }],
@@ -186,29 +187,29 @@ test("a copy's files that match the live space's at the starting commit pass; ch
   expect([...startingFiles(root, copyCatalog).values()][0].get('views/look.css')).toBe(blobSha(Buffer.from(css)))
   const tailwind = (await import('bun-plugin-tailwind')).default
   const run = (name: string) =>
-    Bun.build({ entrypoints: [join(spaces, 'acme--draft-abc123', '.miso', 'views', 'home.tsx')], outdir: join(root, 'out', name), target: 'browser', plugins: [draftGuardPlugin(root, copyCatalog, installed), rootResolverPlugin({ target: 'browser' }), tailwind], throw: false })
+    Bun.build({ entrypoints: [join(spaces, 'acme--draft-abc123', '.tamari', 'views', 'home.tsx')], outdir: join(root, 'out', name), target: 'browser', plugins: [draftGuardPlugin(root, copyCatalog, installed), rootResolverPlugin({ target: 'browser' }), tailwind], throw: false })
   expect((await run('copy-same')).success).toBe(true)
-  writeFileSync(join(spaces, 'acme--draft-abc123', '.miso', 'views', 'look.css'), '@plugin "../lib/plugin.js";\n')
+  writeFileSync(join(spaces, 'acme--draft-abc123', '.tamari', 'views', 'look.css'), '@plugin "../lib/plugin.js";\n')
   expect((await run('copy-changed')).success).toBe(false)
   expect(existsSync(marker)).toBe(false)
   // Without a starting commit nothing passes unchecked.
-  writeFileSync(join(spaces, 'acme--draft-abc123', '.miso', 'views', 'look.css'), css)
+  writeFileSync(join(spaces, 'acme--draft-abc123', '.tamari', 'views', 'look.css'), css)
   const { baseCommit: _base, ...noBase } = copyCatalog.spaces[0]
-  expect((await Bun.build({ entrypoints: [join(spaces, 'acme--draft-abc123', '.miso', 'views', 'home.tsx')], outdir: join(root, 'out', 'nobase'), target: 'browser', plugins: [draftGuardPlugin(root, { spaces: [noBase], applets: [] }, installed), rootResolverPlugin({ target: 'browser' }), tailwind], throw: false })).success).toBe(false)
+  expect((await Bun.build({ entrypoints: [join(spaces, 'acme--draft-abc123', '.tamari', 'views', 'home.tsx')], outdir: join(root, 'out', 'nobase'), target: 'browser', plugins: [draftGuardPlugin(root, { spaces: [noBase], applets: [] }, installed), rootResolverPlugin({ target: 'browser' }), tailwind], throw: false })).success).toBe(false)
   // An identical stylesheet that loads other files: those are the member's in the copy.
-  writeFileSync(join(spaces, 'acme', '.miso', 'views', 'look.css'), '@import "./more.css";\n')
-  writeFileSync(join(spaces, 'acme--draft-abc123', '.miso', 'views', 'look.css'), '@import "./more.css";\n')
-  writeFileSync(join(spaces, 'acme--draft-abc123', '.miso', 'views', 'more.css'), '@plugin "../lib/plugin.js";\n')
+  writeFileSync(join(spaces, 'acme', '.tamari', 'views', 'look.css'), '@import "./more.css";\n')
+  writeFileSync(join(spaces, 'acme--draft-abc123', '.tamari', 'views', 'look.css'), '@import "./more.css";\n')
+  writeFileSync(join(spaces, 'acme--draft-abc123', '.tamari', 'views', 'more.css'), '@plugin "../lib/plugin.js";\n')
   sh('add', 'acme')
   sh('commit', '--quiet', '-m', 'import')
   const importing: Catalog = { spaces: [{ ...copyCatalog.spaces[0], baseCommit: sh('rev-parse', 'HEAD') }], applets: [] }
-  const r = await Bun.build({ entrypoints: [join(spaces, 'acme--draft-abc123', '.miso', 'views', 'home.tsx')], outdir: join(root, 'out', 'importing'), target: 'browser', plugins: [draftGuardPlugin(root, importing, installed), rootResolverPlugin({ target: 'browser' }), tailwind], throw: false })
+  const r = await Bun.build({ entrypoints: [join(spaces, 'acme--draft-abc123', '.tamari', 'views', 'home.tsx')], outdir: join(root, 'out', 'importing'), target: 'browser', plugins: [draftGuardPlugin(root, importing, installed), rootResolverPlugin({ target: 'browser' }), tailwind], throw: false })
   expect(r.success).toBe(false)
   expect(existsSync(marker)).toBe(false)
 })
 
 test("a copy's identical file may import what the live file does, but never what makes the build run code", () => {
-  const dir = join(root, 'workspaces', 'acme--draft-abc123', '.miso')
+  const dir = join(root, 'workspaces', 'acme--draft-abc123', '.tamari')
   const file = join(dir, 'views', 'home.tsx')
   const opts = { dir, installed, started: true }
   expect(draftSourceProblems(file, `import x from '../../../outside/thing'\nimport './look.css'\nimport y from 'not-installed'\nexport default () => [x, y]\n`, opts)).toEqual([])

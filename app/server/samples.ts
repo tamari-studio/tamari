@@ -1,6 +1,6 @@
 // Sample spaces: the starter templates (template/spaces/, cli/template.ts) an owner or admin adds to
 // the company from the app, in the welcome step or in Settings. Only on an install whose spaces are
-// a git volume (the Compose install, space-files.ts): the same addTemplate() as `miso template add`,
+// a git volume (the Compose install, space-files.ts): the same addTemplate() as `tamari template add`,
 // inside one runChange, so the spaces build once and land in one commit, or are put back.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'

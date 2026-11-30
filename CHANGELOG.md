@@ -1,5 +1,100 @@
 # Changelog
 
+## v1.1.0 (2026-11-30)
+
+What an org notices: Tamari can now host an org with its own server code in spaces (public and cron
+functions), shared org packages, Vercel hosting overrides, sign-in connectors and a one-PR switch of
+production between two deployments (`.tamari/production`). The product, CLI, folders, packages and
+variables are named Tamari now; every old miso name still works.
+
+Migrations (four, all additive): `20261125000100_proposal_reasons` (reason code, origin and evidence
+on proposals), `20261130000000_member_calendar` and `20261130000100_connector_scope` (no-ops on a
+database that already has them), `20261201000000_connector_grants`. A twin with `supabase:` set runs
+them with `tamari update`; a twin whose schema another tool owns mirrors them first.
+
+- Renamed miso to Tamari: the `tamari` command, `.tamari/` org folders and `.tamari/tamari.yaml`,
+  `@tamari/*` packages, `TAMARI_*` variables (`TAMARI_SHELL_TOKEN`, `TAMARI_CRON`,
+  `TAMARI_CALLER_ID`), the `tamari_token` session cookie, `createTamariApp`. The old names are still
+  read as fallbacks (`miso`, `.miso/`, `miso.yaml`, `@miso/*`, `MISO_*`, the `miso_token` cookie), so
+  existing installs and org repos keep working unchanged. The database schema `miso`, the
+  `miso_service` role and the space id `miso` keep their names.
+- Since v1.0.0 also: MCP `get_workspace_signals` (admins, read only), proposals carry a reason code,
+  an agent-made label and evidence, usage counts opens of app-made spaces and subspaces, and the
+  shell's licence is AGPL-3.0-only (packages, templates and community spaces stay MIT).
+- Connect a service by signing in: Gmail, Google Calendar, Google Drive and Airtable connect on the
+  Connectors page with the provider's sign-in (OAuth with state, PKCE and a cookie that ties it to
+  the browser), when the hosting sets that provider's client (`GOOGLE_OAUTH_CLIENT_ID`/`_SECRET`,
+  `AIRTABLE_OAUTH_CLIENT_ID`/`_SECRET`; see docs/org-repos.md). A kind without a client isn't offered.
+- Personal connectors: a member connects a service just for themself. Only their own spaces' calls
+  get it, nobody else sees it (admins included), and they change or remove it themselves. Shared
+  connectors stay admin-only.
+- `connectorToken(kind)` in `@tamari/caller`: a space's server function gets a fresh access token for
+  the caller's own sign-in connector (or a shared one, only when they have none of their own). The
+  app refreshes it. A sign-in connector, shared or personal, never reaches space env: no refresh
+  token and no client secret, only short-lived access tokens. A Gmail bag holding the deployment's
+  own Google client (stored by older sign-ins) is kept out of env too. A view can start a sign-in
+  and come back to its own page (`returnTo`).
+- Lend a personal connector to a space: on the Connectors page a member lets one space use it when
+  they aren't there ("Use it when you're not there"), or connects it from the space with
+  `grantSpaceId` (only a space they can open). That space's cron functions then get its token with
+  `connectorToken(kind, { member })`, and `connectorGrants(kind)` lists who lent one. A server
+  function a member calls acts only as that member; public functions and drafts never can. Loans
+  belong to the space whose folder holds the cron file: subspaces and borrowing spaces get none. Migration `20261201000000_connector_grants` (`miso.connector_grants`,
+  owner-only row level security) only adds.
+- Migrations, both only add and are no-ops on a database that already has miso-workspace's 0183/0185:
+  `20261130000000_member_calendar` (`app.member_calendar` and its functions, read only as a fallback
+  for calendars connected before personal connectors) and `20261130000100_connector_scope`
+  (`miso.connectors.scope`, owner guard triggers, `miso.personal_connector_secrets()`). Not purely
+  additive: the four connector policies are replaced (same names for read; insert, update and delete
+  are renamed `members …` and also let an owner change their personal row), and
+  `miso.connector_secrets()` and `miso.connector_secret_keys()` get new bodies (shared rows only, and
+  only rows the caller may see).
+- Public and cron functions for spaces (docs/spaces.md). An export of a `*.public.ts` file answers
+  `GET` and `POST /api/public/<space slug>/<name>` without sign-in (a tracking image, an unsubscribe
+  link, a webhook), as the space and never as a member, with a 64 KB body cap, a 10 s deadline, a
+  cap on calls in flight, a few allowed response headers and a sandbox CSP. A `*.cron.ts` file runs
+  on its `schedule`: on Vercel through `/api/cron/<folder>/<file>` and `CRON_SECRET`, from the crons
+  `tamari vercel prepare` now writes into the deployed `vercel.json`; on the Compose install and the
+  Docker image (`TAMARI_CRON=1`) by the app itself, once a minute. Drafts have neither. Types are in
+  `@tamari/functions`. No migration.
+- Vercel twins (`runtime: vercel`), docs/org-repos.md:
+  - **Org packages.** Code the org's spaces share goes in `.tamari/packages/<dir>/` (or
+    `@scope/<dir>/`) with a scoped package.json name. `tamari vercel prepare` copies them into the
+    clone's `org-packages/`; the build resolves them, subpaths through `exports`, for spaces' views,
+    widgets and server functions, and the install links them into `node_modules`. The shell's own
+    `@tamari/store` and `@tamari/caller` always win; an org's `@tamari/dto-core` replaces the shell's
+    vendored subset for spaces, while the shell's own code keeps its copy.
+  - **Hosting overrides.** `hosting: { region, frameSrc, rewrites }` in `.tamari/tamari.yaml` sets
+    `regions`, a CSP `frame-src` and rewrites to spaces' public functions (in front of the shell's
+    own) in the clone's `vercel.json`. All are validated, and `hosting:` is refused for runtimes other
+    than vercel; a tamari.yaml without it is read as before.
+  - `prepare` now refuses a link in `.tamari/spaces/` or `.tamari/packages/` that leads outside the org
+    repo, and skips a link to a `.env` file.
+  - **Promote gate.** The deploy workflow promotes a production run only when `.tamari/production` is
+    absent or says `tamari`; any other value stages it and prints the URL. Existing twins copy the
+    new `cli/templates/vercel-deploy.yml` over their `.github/workflows/tamari-deploy.yml` to get it.
+  - **No token for a public shell.** Without `TAMARI_SHELL_TOKEN` the workflow clones the shell
+    anonymously, and fails only if the clone does.
+- Space tours: a space can declare its own guided tour in `.tamari/tour.json` (steps with a view, a
+  title and a text; docs/spaces.md, "A space's tour"). It opens the first time someone opens the
+  space and from a new **?** button in the space's header; each step points at the view's tab and
+  opens it. The build checks the file. Every tour now has **Don't show again** on its first card, and
+  Esc closes a tour only until the next load (Skip, Don't show again and Done close it for good).
+- The app's name per install: set `APP_NAME` (plain text, at most 40 characters) on the deployment
+  to show your own name instead of Tamari in the sidebar, sign-in page, browser tab and messages. The
+  browser gets it from `/api/config` (new field `appName`). The MCP realm and the suggested
+  `claude mcp add` name are the name in lower case letters, digits and dashes (`tamari` by default).
+- Google sign-in hint: when exactly one sign-up domain is allowed (People & access), **Continue with
+  Google** passes it as `hd`, so Google's account chooser offers that organisation's accounts. The
+  sign-in page reads it from the new public `GET /api/sign-in-domain` (`{ "domain": … }`, null for
+  none or several, never the list). It is public by design: it shows the one domain to anyone who opens the
+  sign-in page. A change takes up to about 6 minutes to show (60 s on the server, 5 min in the browser). No migration.
+
+- Licence: the shell is now under the GNU AGPL, version 3 only (`LICENSE`), instead of MIT.
+  `packages/`, `app/vendor/dto-core/`, `template/` and `community/` stay MIT, each with its own
+  `LICENSE`. Spaces you build are not covered by the AGPL (`LICENSE-EXCEPTION.md`). Releases up to
+  v1.0.0 stay under MIT.
+
 ## v1.0.0 (2026-11-25)
 
 v0.6.0 was never tagged: an org on v0.5.0 gets v0.6.0's changes and these with v1.0.0.

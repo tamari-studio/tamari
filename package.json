@@ -1,8 +1,12 @@
 {
   "name": "tamari",
   "private": true,
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "module",
+  "bin": {
+    "tamari": "cli/tamari.ts",
+    "miso": "cli/miso.ts"
+  },
   "description": "Tamari: a shell for company apps, with its spaces (workspaces/, spaces.json) in one repo.",
   "workspaces": [
     "packages/*",
@@ -13,15 +17,16 @@
     "build": "bun app/build.ts",
     "start": "bun app/dev.ts --no-build",
     "typecheck": "tsc --noEmit -p app",
-    "test": "bun test app packages cli scripts/publish-public",
+    "test": "bun test app packages cli scripts/publish-public scripts/night-shift",
     "supabase:setup": "bun scripts/supabase-setup.ts",
     "postinstall": "bun scripts/install-spaces.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
-    "@miso/caller": "workspace:*",
-    "@miso/dto-core": "workspace:*",
-    "@miso/store": "workspace:*",
+    "@tamari/caller": "workspace:*",
+    "@tamari/dto-core": "workspace:*",
+    "@tamari/functions": "workspace:*",
+    "@tamari/store": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@supabase/supabase-js": "^2.116.0",
     "@tabler/icons-react": "^3.40.0",

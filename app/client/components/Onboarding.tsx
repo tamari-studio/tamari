@@ -1,10 +1,12 @@
 // What a person meets the first time they open the app: the welcome step (their name, position and
 // department, server/welcome.ts; the first owner then picks sample spaces), then the tour
-// (Tour.tsx). The sidebar's "Take the tour" row opens the tour again.
-import { useEffect, useState, type FormEvent } from 'react'
+// (Tour.tsx). The first time they open a space that has its own tour (its `.tamari/tour.json`), that
+// one follows. The sidebar's "Take the tour" row opens the general tour again, a space's ? its own.
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { WelcomeState } from '../../lib/types'
-import { hasSeen, markSeen, onStartTour } from '../lib/onboarding'
-import { useMe, useSaveWelcome, useWelcome } from '../lib/queries'
+import { anchoredTab, generalTour, hasSeen, markSeen, nextTour, onStartTour, spaceTourSteps, type OpenTour, type Seen } from '../lib/onboarding'
+import { useCatalog, useMe, useSaveWelcome, useWelcome } from '../lib/queries'
+import { navigate, tabPath } from '../lib/router'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Input } from '../ui/input'
@@ -161,10 +163,19 @@ function WelcomeDialog({ state, onDone }: { state: WelcomeState; onDone: (saved:
   )
 }
 
-export function Onboarding() {
+// `space`: the space on screen, if any.
+export function Onboarding({ space }: { space?: { slug: string; folder: string | null } }) {
   const me = useMe().data
+  const catalog = useCatalog().data
   const [welcomeClosed, setWelcomeClosed] = useState(false)
-  const [tourOpen, setTourOpen] = useState(false)
+  const [tour, setTour] = useState<OpenTour | null>(null)
+  // Tours closed with Esc: not opened by themselves again until the next load.
+  const later = useRef(new Set<Seen>())
+  const spaceSlug = space?.slug
+  const spaceSteps = useMemo(() => spaceTourSteps(catalog, space?.folder), [catalog, space?.folder])
+  // The ? button asks by slug before this render may know the steps: read them when it fires.
+  const stepsRef = useRef(spaceSteps)
+  stepsRef.current = spaceSteps
 
   const mayWelcome = !!me && !welcomeClosed && me.tier !== null && me.status === 'active' && !hasSeen('welcomed', me.id)
   const welcome = useWelcome(mayWelcome)
@@ -174,9 +185,23 @@ export function Onboarding() {
 
   const id = me?.id
   useEffect(() => {
-    if (id && !waiting && !hasSeen('tour', id)) setTourOpen(true)
-  }, [id, waiting])
-  useEffect(() => onStartTour(() => setTourOpen(true)), [])
+    if (!id || waiting) return
+    // Left the space its tour is about: close it; it opens again on the next load.
+    if (tour && tour.key !== 'tour' && tour.key !== `tour:${spaceSlug}`) {
+      later.current.add(tour.key)
+      setTour(null)
+      return
+    }
+    if (!tour) setTour(nextTour(spaceSlug, spaceSteps, key => later.current.has(key) || hasSeen(key, id)))
+  }, [id, waiting, tour, spaceSlug, spaceSteps])
+  useEffect(
+    () =>
+      onStartTour(slug => {
+        const steps = stepsRef.current
+        setTour(slug && steps.length ? { key: `tour:${slug}`, steps } : generalTour())
+      }),
+    []
+  )
 
   return (
     <>
@@ -190,10 +215,18 @@ export function Onboarding() {
         />
       )}
       <Tour
-        open={tourOpen}
-        onClose={() => {
-          setTourOpen(false)
-          if (id) markSeen('tour', id)
+        key={tour?.key}
+        open={tour !== null}
+        steps={tour?.steps ?? []}
+        onStep={step => {
+          const ref = anchoredTab(step.target)
+          if (ref && spaceSlug && tour?.key === `tour:${spaceSlug}`) navigate(tabPath(spaceSlug, ref))
+        }}
+        onClose={remember => {
+          if (!tour) return
+          if (remember && id) markSeen(tour.key, id)
+          else later.current.add(tour.key)
+          setTour(null)
         }}
       />
     </>

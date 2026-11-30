@@ -1,7 +1,8 @@
 {
-  "name": "@miso/dto-core",
+  "name": "@tamari/dto-core",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Member tiers and the Supabase session broker the app shell uses. Server-side session code; tier is safe in a .tsx.",
   "exports": {

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { normalizeDomain, parseDomain } from './allowed-domains'
+import { normalizeDomain, parseDomain, signInDomainHint } from './allowed-domains'
 import { InputError } from './connectors'
 
 test('a domain is trimmed, lowercased and loses a leading @', () => {
@@ -26,4 +26,12 @@ test('public mail providers are refused, however they are typed', () => {
 test('normalizeDomain checks the format only, so a public domain listed earlier can be removed', () => {
   expect(normalizeDomain('@Gmail.com')).toBe('gmail.com')
   expect(() => normalizeDomain('nope')).toThrow(InputError)
+})
+
+test('the sign-in hint is the one allowed domain, and nothing for none, several or a public mail domain', () => {
+  expect(signInDomainHint(['acme.com'])).toBe('acme.com')
+  expect(signInDomainHint([])).toBeNull()
+  expect(signInDomainHint(['acme.com', 'acme.org'])).toBeNull()
+  expect(signInDomainHint(['gmail.com'])).toBeNull()
+  expect(signInDomainHint(['not a domain'])).toBeNull()
 })

@@ -30,12 +30,12 @@ test('buildErrors keeps the error and its lines, not the source excerpt or the s
     "126 |   if (!result.success) throw new Error(`Client build failed:\\n${formatLogs(result.logs)}`)",
     '                                       ^',
     'error: Client build failed:',
-    '  workspaces/acme/.miso/views/hello.tsx:5 Syntax Error',
+    '  workspaces/acme/.tamari/views/hello.tsx:5 Syntax Error',
     '      at buildClient (/app/app/build.ts:126:34)',
     '',
     'Bun v1.3.14 (Linux arm64)'
   ].join('\n')
-  expect(buildErrors(output)).toBe('error: Client build failed:\n  workspaces/acme/.miso/views/hello.tsx:5 Syntax Error')
+  expect(buildErrors(output)).toBe('error: Client build failed:\n  workspaces/acme/.tamari/views/hello.tsx:5 Syntax Error')
   expect(buildErrors('  something else broke  ')).toBe('something else broke')
 })
 

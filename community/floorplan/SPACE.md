@@ -85,4 +85,4 @@ Each starts with `requireCaller()` and validates every argument; messages are pl
 
 Several floors in one plan, roles or per-person permissions, live co-editing, writing labels back to the exhibitor source, logos on stands, pricing and invoices, a public visitor map, and importing a drawing file as editable objects.
 
-Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .miso/ui/kit.tsx and use its components.
+Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .tamari/ui/kit.tsx and use its components.

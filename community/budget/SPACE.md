@@ -99,4 +99,4 @@ None is needed. The space only takes a file the person exports and uploads. It n
 
 Several currencies, bank connections or bank login, automatic imports, splitting one transaction across categories, recurring-payment detection, regular-expression rules, approval workflows with named approvers, forecasting, and more than 900 transactions a month.
 
-Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .miso/ui/kit.tsx and use its components.
+Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .tamari/ui/kit.tsx and use its components.

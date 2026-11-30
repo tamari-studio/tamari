@@ -1,7 +1,7 @@
-// The container runtime (`runtime: docker` in .miso/miso.yaml), and a Dockerfile for any twin.
+// The container runtime (`runtime: docker` in .tamari/tamari.yaml, or .miso/miso.yaml in a repo from before the rename), and a Dockerfile for any twin.
 //
 // A Dockerfile at the org repo's root builds the twin into one image: the shell release pinned in
-// .miso/miso.yaml plus the spaces in .miso/spaces/ (cli/templates/docker/Dockerfile). Hosts that
+// .tamari/tamari.yaml plus the spaces in .tamari/spaces/ (cli/templates/docker/Dockerfile). Hosts that
 // build from a Dockerfile (Dokploy, `docker build`) need nothing else from this CLI, and the
 // Dockerfile works with any shell tag that has a vercel.json, because it does the assembly itself.
 //

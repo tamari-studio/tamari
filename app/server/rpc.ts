@@ -1,11 +1,13 @@
-// Runs a space's server function: the hosted twin of local miso's function
+// Runs a space's server function: the hosted twin of local Tamari's function
 // workers. The browser stub (app/build/plugins.ts) posts devalue-encoded args
 // to /api/rpc/<folder>/<module>/<fn>; this looks the module up in the registry
 // the build generated, and calls the export inside the calling space's env.
 import { parse, stringify } from 'devalue'
 import { connectorEnvForSpace } from './connectors'
+import { withCallContext } from './connector-tokens'
 import { hostedDtoToken } from './dto-session'
 import { withEnv } from './env'
+import { bothEnv, legacyEnvName } from '../lib/legacy'
 import { VAULT_ENV_KEYS } from './supabase'
 import { CALLER_EMAIL_ENV, CALLER_ID_ENV } from './caller'
 import { ACCESS_TOKEN_ENV, SECRET_KEY_ENV } from '../vendor/dto-core/session'
@@ -42,16 +44,16 @@ export function spaceCallEnv(options: {
     ...options.connectorEnv,
     // Space code never sees the vault login or the Supabase secret key: only
     // the API itself holds them.
-    ...Object.fromEntries(VAULT_ENV_KEYS.map(key => [key, undefined])),
+    ...Object.fromEntries(VAULT_ENV_KEYS.flatMap(key => [[key, undefined], [legacyEnvName(key), undefined]])),
     [SECRET_KEY_ENV]: undefined,
-    ...(options.dtoToken ? { [ACCESS_TOKEN_ENV]: options.dtoToken } : {}),
+    ...(options.dtoToken ? bothEnv(ACCESS_TOKEN_ENV, options.dtoToken) : {}),
     // Set after the connector values and masked when absent, so a connector
     // (or the server's own process env) can never pose as the caller.
-    [CALLER_ID_ENV]: options.caller?.id,
-    [CALLER_EMAIL_ENV]: options.caller?.email ?? undefined,
-    MISO_SPACE_ID: options.spaceId,
-    MISO_SPACE_FOLDER: options.folder,
-    MISO_HOSTED: '1'
+    ...bothEnv(CALLER_ID_ENV, options.caller?.id),
+    ...bothEnv(CALLER_EMAIL_ENV, options.caller?.email ?? undefined),
+    ...bothEnv('TAMARI_SPACE_ID', options.spaceId),
+    ...bothEnv('TAMARI_SPACE_FOLDER', options.folder),
+    ...bothEnv('TAMARI_HOSTED', '1')
   }
 }
 
@@ -64,6 +66,10 @@ export async function callServerFunction(options: {
   body: string
   // The authenticated member; only id and email reach the function's env.
   caller?: { id: string; email: string | null } | null
+  // Required, so no call site forgets it: 'draft' for a draft's call (connector-tokens.ts).
+  origin: 'member' | 'draft'
+  // The space whose folder holds the module (not a borrowing or displaying one), or null.
+  codeSpaceId: string | null
 }): Promise<string> {
   const { modules, folder, moduleKey, fn, spaceId, body, caller } = options
   if (body.length > MAX_BODY_BYTES) throw new RpcError('Arguments are larger than 1 MB.', 413)
@@ -78,7 +84,8 @@ export async function callServerFunction(options: {
   }
   if (!Array.isArray(args)) throw new RpcError('Arguments must be a list.', 400)
 
-  // Independent; on a cold instance each mints its own session.
+  // Independent; on a cold instance each mints its own session. Shared connectors only: a personal
+  // (signed-in) one reaches space code through connectorToken(), never through env.
   const [connectorEnv, dtoToken] = await Promise.all([connectorEnvForSpace(spaceId), hostedDtoToken()])
   const env = spaceCallEnv({
     connectorEnv,
@@ -87,7 +94,10 @@ export async function callServerFunction(options: {
     dtoToken,
     caller: caller ? { id: caller.id, email: caller.email } : null
   })
-  return withEnv(env, async () => {
+  // The call context is what connectorToken() (connector-tokens.ts) trusts for who is calling:
+  // space code can change its own process.env, but not this.
+  return withCallContext({ callerId: caller?.id ?? null, spaceId, codeSpaceId: options.codeSpaceId, origin: options.origin }, () =>
+    withEnv(env, async () => {
     const mod = await load()
     const target = mod[fn]
     if (typeof target !== 'function') {
@@ -103,5 +113,6 @@ export async function callServerFunction(options: {
       throw new RpcError(spaceErrorMessage(err), 500)
     }
     return stringify(result)
-  })
+    })
+  )
 }

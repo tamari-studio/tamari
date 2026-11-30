@@ -1,7 +1,7 @@
 // Two ways the API reaches Supabase:
-//   • userClient(token) — as the signed-in person, so miso's row level
+//   • userClient(token) — as the signed-in person, so Tamari's row level
 //     security decides what they can read and write.
-//   • vaultClient()     — as the miso vault account (MISO_VAULT_EMAIL),
+//   • vaultClient()     — as the vault account (TAMARI_VAULT_EMAIL, or the old MISO_VAULT_EMAIL),
 //     for the few things a person must never touch directly: connector
 //     secrets. Its session is minted through the Auth admin API the way space
 //     sessions are (plan 31), so it needs no password and no mailbox; the
@@ -9,6 +9,7 @@
 // Both use the publishable key; the secret key only ever mints sessions.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
+import { readEnv } from '../lib/legacy'
 import { createSessionBroker, SECRET_KEY_ENV, supabaseAuthOps } from '../vendor/dto-core/session'
 
 // A client pinned to the `miso` schema. Untyped rows: the API maps them itself.
@@ -61,16 +62,19 @@ export function userClient(token: string): Db {
   })
 }
 
-export const VAULT_ENV_KEYS = ['MISO_VAULT_EMAIL', 'MISO_VAULT_PASSWORD'] as const
+// Masked from space code under both names (rpc.ts adds the old MISO_ spelling of each).
+export const VAULT_ENV_KEYS = ['TAMARI_VAULT_EMAIL', 'TAMARI_VAULT_PASSWORD'] as const
 
-export const MISO_VAULT_EMAIL = process.env.MISO_VAULT_EMAIL || 'miso-vault@example.com'
+// The default is the address the account was first made with: it is a row in every database that
+// ran supabase-setup, so renaming it would make a second account.
+export const VAULT_EMAIL = readEnv('TAMARI_VAULT_EMAIL') || 'miso-vault@example.com'
 
 let vaultBroker = newVaultBroker()
 let brokeredVault: Db | null = null
 
 function newVaultBroker() {
   return createSessionBroker({
-    email: MISO_VAULT_EMAIL,
+    email: VAULT_EMAIL,
     ops: async () =>
       supabaseAuthOps({
         url: supabaseUrl(),

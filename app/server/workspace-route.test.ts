@@ -5,7 +5,7 @@ import type { Catalog, Workspace } from '../lib/types'
 import { createApp, SERVER_ERROR } from './app'
 import type { AuthEnv } from './auth'
 import { memorySpaceAccessStore } from './space-access-testing'
-import { MISO_VAULT_EMAIL, resetVaultClientForTest } from './supabase'
+import { VAULT_EMAIL, resetVaultClientForTest } from './supabase'
 
 const catalog: Catalog = {
   spaces: [{ id: 'ops', slug: 'operations', folder: 'ops', previousSlugs: ['ops'], position: 0, name: 'Ops', theme: {}, minTier: 'manager' }],
@@ -38,7 +38,7 @@ beforeEach(() => {
     const url = decodeURIComponent(String(input instanceof Request ? input.url : input))
     const method = init?.method ?? 'GET'
     calls.push({ method, url, body: String(init?.body ?? ''), prefer: new Headers(init?.headers).get('prefer') })
-    if (url.includes('/auth/v1/admin/generate_link')) return json({ id: 'u-vault', email: MISO_VAULT_EMAIL, hashed_token: 'h', verification_type: 'magiclink' })
+    if (url.includes('/auth/v1/admin/generate_link')) return json({ id: 'u-vault', email: VAULT_EMAIL, hashed_token: 'h', verification_type: 'magiclink' })
     if (url.includes('/auth/v1/verify')) {
       return json({ access_token: 'vault-token', refresh_token: 'r', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: 'bearer', user: { id: 'u-vault' } })
     }

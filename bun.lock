@@ -6,12 +6,13 @@
       "name": "tamari",
       "dependencies": {
         "@base-ui/react": "^1.8.0",
-        "@miso/caller": "workspace:*",
-        "@miso/dto-core": "workspace:*",
-        "@miso/store": "workspace:*",
         "@modelcontextprotocol/sdk": "^1.32.2",
         "@supabase/supabase-js": "^2.116.0",
         "@tabler/icons-react": "^3.40.0",
+        "@tamari/caller": "workspace:*",
+        "@tamari/dto-core": "workspace:*",
+        "@tamari/functions": "workspace:*",
+        "@tamari/store": "workspace:*",
         "@tanstack/react-query": "^5.104.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
@@ -35,18 +36,22 @@
       },
     },
     "app/vendor/dto-core": {
-      "name": "@miso/dto-core",
+      "name": "@tamari/dto-core",
       "version": "0.1.0",
       "dependencies": {
         "@supabase/supabase-js": "^2.116.0",
       },
     },
     "packages/caller": {
-      "name": "@miso/caller",
+      "name": "@tamari/caller",
+      "version": "0.1.0",
+    },
+    "packages/functions": {
+      "name": "@tamari/functions",
       "version": "0.1.0",
     },
     "packages/store": {
-      "name": "@miso/store",
+      "name": "@tamari/store",
       "version": "0.1.0",
       "dependencies": {
         "@supabase/supabase-js": "^2.116.0",
@@ -69,12 +74,6 @@
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
 
     "@hono/node-server": ["@hono/node-server@2.1.11", "", { "peerDependencies": { "hono": "^4 || ^5.0.0-0" } }, "sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog=="],
-
-    "@miso/caller": ["@miso/caller@workspace:packages/caller"],
-
-    "@miso/dto-core": ["@miso/dto-core@workspace:app/vendor/dto-core"],
-
-    "@miso/store": ["@miso/store@workspace:packages/store"],
 
     "@modelcontextprotocol/sdk": ["@modelcontextprotocol/sdk@1.32.2", "", { "dependencies": { "@hono/node-server": "^1.19.9 || ^2.0.5", "ajv": "^8.17.1", "ajv-formats": "^3.0.1", "content-type": "^1.0.5", "cors": "^2.8.5", "cross-spawn": "^7.0.5", "eventsource": "^3.0.2", "eventsource-parser": "^3.0.0", "express": "^5.2.1", "express-rate-limit": "^8.2.1", "hono": "^4.11.4", "jose": "^6.1.3", "json-schema-typed": "^8.0.2", "pkce-challenge": "^5.0.0", "raw-body": "^3.0.0", "zod": "^3.25 || ^4.0", "zod-to-json-schema": "^3.25.1" }, "peerDependencies": { "@cfworker/json-schema": "^4.1.1" }, "optionalPeers": ["@cfworker/json-schema"] }, "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw=="],
 
@@ -119,6 +118,14 @@
     "@tabler/icons": ["@tabler/icons@3.48.0", "", {}, "sha512-lQk06gVHNVBnJp0UOgtth54mcZBJM7rdYKsAxKOProj1bbSAx+/xiuOWfHlyvgdL3M+Y+I0HINrjHa3ygp8eXQ=="],
 
     "@tabler/icons-react": ["@tabler/icons-react@3.48.0", "", { "dependencies": { "@tabler/icons": "3.48.0" }, "peerDependencies": { "react": ">= 16" } }, "sha512-OCeAlpaWHEMV+EsgdVeGQ3YuKfmfnThZhc++CaZ/ujYzi5+/DONDQlX4OGvH1ikYhIfmc0grI4otJgHy7QAvng=="],
+
+    "@tamari/caller": ["@tamari/caller@workspace:packages/caller"],
+
+    "@tamari/dto-core": ["@tamari/dto-core@workspace:app/vendor/dto-core"],
+
+    "@tamari/functions": ["@tamari/functions@workspace:packages/functions"],
+
+    "@tamari/store": ["@tamari/store@workspace:packages/store"],
 
     "@tanstack/query-core": ["@tanstack/query-core@5.104.0", "", {}, "sha512-JrC2r/JQlXt7khBSdUpsgxNvybzOg+aITa+ARRMlP2AFo93Y8vIqz077rp+e61mJetSZ0T6AJbwW1JHer1vrPQ=="],
 

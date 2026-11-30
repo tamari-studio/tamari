@@ -6,7 +6,7 @@
 // address, behind its warning (components/DraftGate.tsx).
 // Members see their own proposals, the decision and the reason, and can withdraw one.
 import { useState } from 'react'
-import type { Proposal, ProposalStatus } from '../../lib/types'
+import { REASON_CODE_LABEL, REASON_CODES, type Proposal, type ProposalStatus, type ReasonCode } from '../../lib/types'
 import { formatLastActive } from '../lib/relative-time'
 import { toast } from '../lib/toast'
 import { useDecideProposal, useMe, useProposalDiff, useProposals } from '../lib/queries'
@@ -47,7 +47,11 @@ function Row({ proposal: p, decider }: { proposal: Proposal; decider: boolean })
   const [showing, setShowing] = useState(false)
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
+  const [code, setCode] = useState<ReasonCode | null>(null)
   const open = p.status === 'open'
+  // A code says enough by itself, except "Something else".
+  const canReject = reason.trim() !== '' || (code !== null && code !== 'other')
+  const why = [p.reasonCode ? REASON_CODE_LABEL[p.reasonCode] : null, p.reason].filter(Boolean).join('. ')
 
   const approve = () =>
     decide.mutate(
@@ -71,12 +75,26 @@ function Row({ proposal: p, decider }: { proposal: Proposal; decider: boolean })
           <span className="text-xs text-muted-foreground">
             {what(p)} · {p.mine ? 'you' : p.author} · {formatLastActive(p.createdAt)}
           </span>
-          {p.reason && p.status !== 'open' && <span className="text-xs text-muted-foreground">Why: {p.reason}</span>}
+          {why && p.status !== 'open' && <span className="text-xs text-muted-foreground">Why: {why}</span>}
         </div>
-        <Badge variant={STATUS[p.status].variant} className="shrink-0">
-          {STATUS[p.status].label}
-        </Badge>
+        <div className="flex shrink-0 items-center gap-2">
+          {p.origin === 'agent' && <Badge variant="outline">Made by an agent</Badge>}
+          <Badge variant={STATUS[p.status].variant}>{STATUS[p.status].label}</Badge>
+        </div>
       </div>
+
+      {p.evidence && open && (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs text-muted-foreground">What it rests on</span>
+          <ul className="flex list-disc flex-col gap-0.5 pl-4 text-xs">
+            {p.evidence.map((line, i) => (
+              <li key={i} className="break-words">
+                {line}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {open && (
         <div className="flex flex-wrap items-center gap-2">
@@ -106,15 +124,22 @@ function Row({ proposal: p, decider }: { proposal: Proposal; decider: boolean })
           className="flex flex-col gap-2"
           onSubmit={e => {
             e.preventDefault()
-            decide.mutate({ id: p.id, action: 'reject', reason }, { onSuccess: () => setRejecting(false) })
+            decide.mutate({ id: p.id, action: 'reject', reason: reason.trim() || undefined, reasonCode: code ?? undefined }, { onSuccess: () => setRejecting(false) })
           }}
         >
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Why it is rejected">
+            {REASON_CODES.map(c => (
+              <Button key={c} size="sm" type="button" variant={code === c ? 'secondary' : 'outline'} aria-pressed={code === c} onClick={() => setCode(code === c ? null : c)}>
+                {REASON_CODE_LABEL[c]}
+              </Button>
+            ))}
+          </div>
           <label className="text-xs text-muted-foreground" htmlFor={`reason-${p.id}`}>
-            Why, so {p.author} knows what to change
+            {code && code !== 'other' ? `More, if it helps ${p.author}` : `Why, so ${p.author} knows what to change`}
           </label>
           <Textarea id={`reason-${p.id}`} value={reason} maxLength={500} rows={2} onChange={e => setReason(e.target.value)} />
           <div className="flex gap-2">
-            <Button size="sm" type="submit" variant="destructive" disabled={!reason.trim() || decide.isPending}>
+            <Button size="sm" type="submit" variant="destructive" disabled={!canReject || decide.isPending}>
               Reject
             </Button>
             <Button size="sm" type="button" variant="ghost" onClick={() => setRejecting(false)}>

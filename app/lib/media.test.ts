@@ -8,7 +8,7 @@ const dir = mkdtempSync(join(tmpdir(), 'media-test-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 test('lists the media /api/files serves, and nothing it refuses', () => {
-  for (const file of ['logo.png', 'docs/brief.pdf', 'docs/notes.md', '.shots/deck.png', '.miso/views/a.png', 'node_modules/x/y.png']) {
+  for (const file of ['logo.png', 'docs/brief.pdf', 'docs/notes.md', '.shots/deck.png', '.tamari/views/a.png', 'node_modules/x/y.png']) {
     mkdirSync(join(dir, file, '..'), { recursive: true })
     writeFileSync(join(dir, file), '')
   }

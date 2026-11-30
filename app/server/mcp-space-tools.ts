@@ -25,9 +25,11 @@ import {
   FileRefusal,
   listFiles,
   planSpace,
+  spaceDirIn,
   spaceFiles,
   readFile,
   runChange,
+  SPACES_DIR,
   spaceEntry,
   spaceFolder,
   spaceTrackedFiles,
@@ -39,7 +41,7 @@ import {
   type SpaceEntry,
   type NewSpace
 } from './space-files'
-import { refuseIfSent, submitProposal, withdrawForFolder } from './proposal-flow'
+import { EVIDENCE_LINE_MAX, EVIDENCE_MAX, refuseIfSent, submitProposal, withdrawForFolder } from './proposal-flow'
 import { copyChangeFiles, findCopy, planCopy, writeCopy } from './proposals'
 import { shippedFolders } from './spaces-volume'
 import { vaultClient } from './supabase'
@@ -97,7 +99,7 @@ function outcome(result: ChangeResult): unknown {
 }
 
 const spaceArg = z.string().min(1).max(100).describe("The space's slug, from list_spaces.")
-const pathArg = z.string().min(1).max(200).describe("A path inside the space's .miso/ folder, such as views/home.tsx.")
+const pathArg = z.string().min(1).max(200).describe("A path inside the space's .tamari/ folder, such as views/home.tsx.")
 
 export const SPACE_TOOLS: Tool[] = [
   tool({
@@ -131,7 +133,7 @@ export const SPACE_TOOLS: Tool[] = [
   tool({
     name: 'list_space_files',
     title: "List a space's files",
-    description: "The files of a space's code (its .miso/ folder): views, widgets, lib and ui. Read one with read_space_file.",
+    description: "The files of a space's code (its .tamari/ folder): views, widgets, lib and ui. Read one with read_space_file.",
     input: { space: spaceArg },
     async run(ctx, { space }) {
       return { files: await said(async () => listFiles(await seenFolder(ctx, space))) }
@@ -161,8 +163,8 @@ export const SPACE_TOOLS: Tool[] = [
     description:
       'Writes and deletes files of one of your spaces in one change: the app builds it, and keeps it (one commit, with your summary) only when the build passes. ' +
       "When it fails, every file goes back as it was and you get the build's errors. Send every file the change needs at once: a view and the server function it calls belong in one call. " +
-      `Paths are inside the space's .miso/ folder. ${APP_NAME}'s own spaces can't be changed; make your own with create_space. ` +
-      'A space may list npm packages in .miso/package.json: only "dependencies", each an exact registry version such as 1.2.3, written as JSON.stringify(value, null, 2) writes it. ' +
+      `Paths are inside the space's .tamari/ folder. ${APP_NAME}'s own spaces can't be changed; make your own with create_space. ` +
+      'A space may list npm packages in .tamari/package.json: only "dependencies", each an exact registry version such as 1.2.3, written as JSON.stringify(value, null, 2) writes it. ' +
       "The app installs them, without install scripts, before the build. A draft's new packages are installed once an admin approves it; until then they throw when loaded. " +
       "A member who changes a space that isn't their own draft changes their own draft copy of it; send it to an admin with submit_proposal.",
     writes: true,
@@ -190,7 +192,7 @@ export const SPACE_TOOLS: Tool[] = [
           runChange({
             summary,
             author: ctx.user,
-            touched: () => [...change.write.map(f => f.path), ...change.delete].map(rel => `${folder}/.miso/${rel}`),
+            touched: () => [...change.write.map(f => f.path), ...change.delete].map(rel => `${folder}/${spaceDirIn(SPACES_DIR, folder)}/${rel}`),
             apply: () => applyFiles(folder, change),
             waitForBuild: after => waitForBuild(after)
           })
@@ -209,14 +211,21 @@ export const SPACE_TOOLS: Tool[] = [
     input: {
       space: z.string().min(1).max(100).describe("The draft's slug."),
       summary: z.string().min(1).max(200).describe('What the proposal does, in one line. It becomes the commit message when it is approved.'),
-      visibility: z.enum(['team', 'everyone']).optional().describe('Only for a draft space of your own: who sees it once it is approved. team: your teams.')
+      visibility: z.enum(['team', 'everyone']).optional().describe('Only for a draft space of your own: who sees it once it is approved. team: your teams.'),
+      origin: z.enum(['person', 'agent']).optional().describe('Who thought of this. Say "agent" when you made it without a person asking for it: the reviewer sees the label, and it changes nothing else. Default: person.'),
+      evidence: z
+        .array(z.string().min(1).max(EVIDENCE_LINE_MAX))
+        .min(1)
+        .max(EVIDENCE_MAX)
+        .optional()
+        .describe(`For an agent's own proposal: the facts it rests on, 1 to ${EVIDENCE_MAX} short lines, shown to the reviewer.`)
     },
-    async run(ctx, { space, summary, visibility }) {
+    async run(ctx, { space, summary, visibility, origin, evidence }) {
       const editor = await requireEditor(ctx)
       const entry = await seenEntry(ctx, space)
       const line = await said(() => checkSummary(summary))
       const sent = await said(async () =>
-        submitProposal({ db: await vaultClient() }, { entry, userId: editor.userId, author: ctx.user, summary: line, ...(visibility ? { visibility } : {}) })
+        submitProposal({ db: await vaultClient() }, { entry, userId: editor.userId, author: ctx.user, summary: line, ...(visibility ? { visibility } : {}), origin, evidence })
       )
       return { status: 'sent', proposal: sent.id, kind: sent.kind, next: 'An admin approves or rejects it on the Proposals page of the app. You see the decision there.' }
     }
@@ -225,7 +234,7 @@ export const SPACE_TOOLS: Tool[] = [
     name: 'create_space',
     title: 'Create a space',
     description:
-      'Makes a new, empty space of yours: its folder with the name and the UI kit (.miso/ui/kit.tsx) every space starts from, and its place in the sidebar. ' +
+      'Makes a new, empty space of yours: its folder with the name and the UI kit (.tamari/ui/kit.tsx) every space starts from, and its place in the sidebar. ' +
       'Then add views and widgets with change_space_files, and tabs with edit_tabs. A member makes a draft: only they see it, its views and widgets work at once, ' +
       'and its server functions run once an admin has approved it. A member has at most 3 drafts.',
     writes: true,

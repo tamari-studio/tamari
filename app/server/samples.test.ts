@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { spaceDirPath } from '../lib/space-dir'
 import { addSamples, parseSamples, sampleImage, sampleSpaces } from './samples'
 import { commit, initRepo, spacesGit } from './spaces-volume'
 
@@ -13,7 +14,7 @@ const built = (ok: boolean) => async (after: number) => ({ id: 1, startedAt: aft
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'samples-'))
   initRepo(dir)
-  writeFileSync(join(dir, 'spaces.json'), `${JSON.stringify({ spaces: [{ folder: 'miso', id: 'miso', slug: 'miso' }] }, null, 2)}\n`)
+  writeFileSync(join(dir, 'spaces.json'), `${JSON.stringify({ spaces: [{ folder: 'tamari', id: 'miso', slug: 'tamari' }] }, null, 2)}\n`)
   commit(dir, 'start')
   const templates = mkdtempSync(join(tmpdir(), 'samples-templates-'))
   cpSync(REAL, templates, { recursive: true })
@@ -38,8 +39,8 @@ test('adds the picked templates in one commit, without template.json or the pict
   const { dir, opts } = setup()
   const result = await addSamples(['agency', 'events'], author, { ...opts, waitForBuild: built(true) })
   expect(result.status).toBe('saved')
-  expect(JSON.parse(readFileSync(join(dir, 'spaces.json'), 'utf8')).spaces.map((s: { folder: string }) => s.folder)).toEqual(['miso', 'agency', 'events'])
-  expect(existsSync(join(dir, 'agency', '.miso', 'views', 'clients.tsx'))).toBe(true)
+  expect(JSON.parse(readFileSync(join(dir, 'spaces.json'), 'utf8')).spaces.map((s: { folder: string }) => s.folder)).toEqual(['tamari', 'agency', 'events'])
+  expect(existsSync(join(spaceDirPath(join(dir, 'agency')), 'views', 'clients.tsx'))).toBe(true)
   expect(existsSync(join(dir, 'agency', 'preview.png'))).toBe(false)
   expect(existsSync(join(dir, 'agency', 'template.json'))).toBe(false)
   expect(spacesGit(dir, 'status', '--porcelain').trim()).toBe('')

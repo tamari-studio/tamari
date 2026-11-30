@@ -25,7 +25,7 @@ test('a space call builds its Supabase client from the deployment, and sees no o
         }
       })
     }
-    const text = await callServerFunction({ modules, folder: 'ops', moduleKey: 'db', fn: 'probe', spaceId: 'sp1', body: stringify([]) })
+    const text = await callServerFunction({ modules, folder: 'ops', moduleKey: 'db', fn: 'probe', spaceId: 'sp1', body: stringify([]), origin: 'member', codeSpaceId: 'sp1' })
     expect(parse(text)).toEqual({ built: true, cron: null, tito: 'tito' })
   } finally {
     for (const [key, value] of [['SUPABASE_URL', saved.url], ['SUPABASE_PUBLISHABLE_KEY', saved.key], ['CRON_SECRET', saved.secret]] as const) {

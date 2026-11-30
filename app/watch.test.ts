@@ -19,7 +19,7 @@ const tick = () => Bun.sleep(5)
 
 test('a change builds once and a passing build restarts', async () => {
   const h = harness()
-  h.onChange('change', 'workspaces/acme/.miso/views/home.tsx')
+  h.onChange('change', 'workspaces/acme/.tamari/views/home.tsx')
   await tick()
   expect(h.builds.length).toBe(1)
   h.builds[0]!.done(true)
@@ -56,7 +56,7 @@ test('a failed build does not restart', async () => {
 
 test('ignored paths do not build', async () => {
   const h = harness()
-  for (const file of ['.git/index', 'acme/.miso/node_modules/x/index.js', '.generated/entry.ts', 'server.log', null]) h.onChange('change', file)
+  for (const file of ['.git/index', 'acme/.tamari/node_modules/x/index.js', '.generated/entry.ts', 'server.log', null]) h.onChange('change', file)
   await tick()
   expect(h.builds.length).toBe(0)
 })

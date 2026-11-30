@@ -1,7 +1,7 @@
-// `miso provision`: set up a new org's copy of the app (a twin) in one command. See docs/org-repos.md.
+// `tamari provision`: set up a new org's copy of the app (a twin) in one command. See docs/org-repos.md.
 //
-//   miso provision --slug <s> --owner-email <e> [--title <t>] [--domain <d>]              local Supabase, for real
-//   miso provision --target hosted --slug <s> --owner-email <e> --base-domain <d> --supabase-org <slug>
+//   tamari provision --slug <s> --owner-email <e> [--title <t>] [--domain <d>]              local Supabase, for real
+//   tamari provision --target hosted --slug <s> --owner-email <e> --base-domain <d> --supabase-org <slug>
 //                  [--region <r>] [--title <t>] [--domain <d>] [--yes]                    hosted: a dry run unless --yes
 //
 // An ordered list of small steps (STEPS below). No step keeps state on disk: each one looks at
@@ -109,7 +109,7 @@ export function validate(raw: { [K in keyof Omit<Options, 'named'>]?: unknown })
   const target = text(raw.target) || 'local'
   if (target !== 'local' && target !== 'hosted') throw new Error('--target must be local or hosted')
   const slug = text(raw.slug)
-  // A DNS label (<slug>.<base-domain>) and the `name` of miso.yaml.
+  // A DNS label (<slug>.<base-domain>) and the `name` of tamari.yaml.
   if (!/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(slug)) throw new Error('--slug must be 1 to 32 lowercase letters, digits and dashes, and not start or end with a dash')
   const named = Boolean(text(raw.title))
   const title = text(raw.title) || slug
@@ -118,7 +118,7 @@ export function validate(raw: { [K in keyof Omit<Options, 'named'>]?: unknown })
   const domain = text(raw.domain).toLowerCase() || undefined
   if (domain && !DOMAIN.test(domain)) throw new Error('--domain must be an email domain such as acme.com')
   const baseDomain = text(raw.baseDomain).toLowerCase() || undefined
-  if (baseDomain && !DOMAIN.test(baseDomain)) throw new Error('--base-domain must be a domain such as miso.example.com')
+  if (baseDomain && !DOMAIN.test(baseDomain)) throw new Error('--base-domain must be a domain such as tamari.example.com')
   const supabaseOrg = text(raw.supabaseOrg) || undefined
   if (supabaseOrg && !/^[a-z0-9-]{1,64}$/.test(supabaseOrg)) throw new Error('--supabase-org must be an organization slug (lowercase letters, digits and dashes)')
   const region = text(raw.region) || 'eu-central-1'
@@ -177,7 +177,9 @@ type Ctx = {
 
 const SUPABASE = 'https://api.supabase.com'
 const VERCEL = 'https://api.vercel.com'
-const projectName = (c: Ctx) => `miso-${c.o.slug}`
+const projectName = (c: Ctx) => `tamari-${c.o.slug}`
+// Projects provisioned before the rename are called miso-<slug>; they are found, never renamed.
+const legacyProjectName = (c: Ctx) => `miso-${c.o.slug}`
 const appUrl = (c: Ctx) => `https://${c.o.slug}.${c.o.baseDomain}`
 
 /** One JSON call. Returns the status and the parsed body; `expect` lists the statuses that are not an error. */
@@ -232,10 +234,11 @@ export const STEPS: Step[] = [
     hosted: true,
     async run(c) {
       const { data: all } = await call(c, SUPABASE, 'GET', '/v1/projects')
-      const mine = (Array.isArray(all) ? all : []).find(p => p?.name === projectName(c) && p?.organization_slug === c.o.supabaseOrg && p?.status !== 'REMOVED')
+      const live = (Array.isArray(all) ? all : []).filter(p => p?.organization_slug === c.o.supabaseOrg && p?.status !== 'REMOVED')
+      const mine = live.find(p => p?.name === projectName(c)) ?? live.find(p => p?.name === legacyProjectName(c))
       if (mine) {
         c.ref = String(mine.ref)
-        return `${projectName(c)} is already there (${c.ref})`
+        return `${mine.name} is already there (${c.ref})`
       }
       // Nobody needs this password: SQL goes through the Management API. Reset it in the dashboard if a direct connection is ever wanted.
       const dbPass = randomBytes(24).toString('base64url')
@@ -368,12 +371,14 @@ export const STEPS: Step[] = [
     name: 'vercel-project',
     hosted: true,
     async run(c) {
-      const found = await call(c, VERCEL, 'GET', `/v9/projects/${projectName(c)}`, undefined, [404])
-      if (found.status === 200 && found.data?.id) {
-        c.vercelId = String(found.data.id)
-        return `${projectName(c)} is already there`
+      for (const name of [projectName(c), legacyProjectName(c)]) {
+        const found = await call(c, VERCEL, 'GET', `/v9/projects/${name}`, undefined, [404])
+        if (found.status === 200 && found.data?.id) {
+          c.vercelId = String(found.data.id)
+          return `${name} is already there`
+        }
       }
-      // No framework preset and no Git connection: CI deploys the folder `miso vercel prepare` makes.
+      // No framework preset and no Git connection: CI deploys the folder `tamari vercel prepare` makes.
       const { data } = await call(c, VERCEL, 'POST', '/v11/projects', { name: projectName(c), framework: null })
       if (!data?.id) throw new Error('POST /v11/projects did not return a project id')
       c.vercelId = String(data.id)
@@ -408,13 +413,13 @@ export const STEPS: Step[] = [
     }
   },
   {
-    name: 'miso-yaml',
+    name: 'tamari-yaml',
     async run(c) {
       const hosted = c.o.target === 'hosted'
       const yaml = configText({ name: c.o.slug, title: c.o.title, shell: 'tamari-studio/tamari', version: 'none', port: 13400, supabase: hosted ? c.ref! : '', runtime: hosted ? 'vercel' : 'local' })
-      c.deps.log("    The twin's .miso/miso.yaml (`miso init` in the twin's repo writes it with the same values):")
+      c.deps.log("    The twin's .tamari/tamari.yaml (`tamari init` in the twin's repo writes it with the same values):")
       for (const line of yaml.trimEnd().split('\n')) c.deps.log(`      ${line}`)
-      return hosted ? 'printed. Still by hand: docs/org-repos.md, "What miso provision leaves to you"' : 'printed'
+      return hosted ? 'printed. Still by hand: docs/org-repos.md, "What tamari provision leaves to you"' : 'printed'
     }
   }
 ]
@@ -455,7 +460,7 @@ export async function provision(o: Options, env: Env, deps: Deps): Promise<void>
     if (!LOCAL_HOST.test(new URL(env.supabaseUrl).hostname)) throw new Error('--target local only runs against a Supabase on localhost. SUPABASE_URL points somewhere else.')
     if (!deps.sql) throw new Error('--target local needs a connection to the local Postgres')
   }
-  log(`miso provision: ${o.slug}, ${o.target}${o.dryRun ? ' (dry run: nothing is sent, created or changed)' : ''}`)
+  log(`tamari provision: ${o.slug}, ${o.target}${o.dryRun ? ' (dry run: nothing is sent, created or changed)' : ''}`)
   if (o.dryRun) log(`${DRY_REF} stands for the ref the new Supabase project gets. To run it for real: add --yes, with SUPABASE_ACCESS_TOKEN and VERCEL_TOKEN set.`)
   for (const [i, step] of STEPS.entries()) {
     const head = `${i + 1}/${STEPS.length} ${step.name}`
@@ -482,7 +487,7 @@ function flag(args: string[], name: string): string | undefined {
 }
 
 export const USAGE =
-  'miso provision --slug <s> --owner-email <e> [--target local|hosted] [--title <t>] [--domain <email domain>]\n' +
+  'tamari provision --slug <s> --owner-email <e> [--target local|hosted] [--title <t>] [--domain <email domain>]\n' +
   '                      hosted: --base-domain <d> --supabase-org <slug> [--region <r>] [--yes] [--without-smtp]\n' +
   '                      (hosted is a dry run without --yes; a real one needs SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM)'
 

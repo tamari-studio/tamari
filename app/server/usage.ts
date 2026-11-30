@@ -2,12 +2,13 @@
 // reads (GET /api/usage/report). See supabase/migrations/20261023000000_usage_events.sql.
 //
 // Row level security is the real gate, and both run as the signed-in person: they insert only
-// their own events, in spaces they see, and the database stamps who and when. Only admins and
+// their own events, in spaces they see, and the database stamps who and when. A space is one of
+// this build's (spaces.json) or a row the person can read: a space made in the app, a subspace. Only admins and
 // owners get the report, which counts only spaces they see; only owners get its member list.
 // The checks here keep everything stored to ids this build knows, and drop the rest, so a stale
 // browser tab can't make a whole batch fail.
 import { hasAtLeast } from '../vendor/dto-core/tier'
-import type { Hidden, Viewer } from '../lib/access'
+import { isHiddenSpace, type Hidden, type Viewer } from '../lib/access'
 import type { Catalog } from '../lib/types'
 import {
   USAGE_ACTIONS,
@@ -23,9 +24,14 @@ import type { Db } from './supabase'
 
 export type UsageRow = { session_id: string; kind: UsageKind; space_id: string | null; target: string }
 
+// A space row the caller can read (row level security): one made in the app, or a subspace.
+export type SeenSpace = { id: string; folder: string | null; parent_id: string | null }
+
 // Everything the rules need from the database, so they can be tested without one.
 export type UsageStore = {
   insert(rows: UsageRow[]): Promise<void>
+  // Which of these space ids are rows the caller can read.
+  seen(ids: string[]): Promise<SeenSpace[]>
   report(days: number, tz: string): Promise<UsageReport>
 }
 
@@ -56,17 +62,39 @@ function checkEvent(event: unknown, spaceIds: Set<string>, viewRefs: Set<string>
   }
 }
 
-export function checkEvents(body: unknown, catalog: Catalog, hidden: Hidden): UsageRow[] {
+function eventsOf(body: unknown): unknown[] {
   const events = (body as { events?: unknown } | null)?.events
   if (!Array.isArray(events)) throw new InputError('Send { events: [...] }.')
   if (events.length > USAGE_BATCH_MAX) throw new InputError(`Send at most ${USAGE_BATCH_MAX} events at a time.`)
-  const spaceIds = new Set(catalog.spaces.map(s => s.id))
+  return events
+}
+
+const SPACE_ID = /^[A-Za-z0-9._-]{1,200}$/
+
+// The space ids a batch names that this build's spaces.json doesn't have: spaces made in the app
+// and subspaces, to look up in the database. At most one per event, so at most a batch's worth.
+export function otherSpaces(body: unknown, catalog: Catalog): string[] {
+  const known = new Set(catalog.spaces.map(s => s.id))
+  const ids = eventsOf(body).flatMap(e => {
+    const id = (e as { spaceId?: unknown } | null)?.spaceId
+    return typeof id === 'string' && SPACE_ID.test(id) && !known.has(id) ? [id] : []
+  })
+  return [...new Set(ids)]
+}
+
+// `seen`: the rows of otherSpaces() the caller can read. Without a row a space id is unknown, and
+// the database would take it (miso.sees_space() answers true for an id that names no space).
+export function checkEvents(body: unknown, catalog: Catalog, hidden: Hidden, seen: SeenSpace[] = []): UsageRow[] {
+  const events = eventsOf(body)
+  const shown = seen.filter(s => !isHiddenSpace(hidden, { id: s.id, folder: s.folder, parentId: s.parent_id }))
+  const spaceIds = new Set([...catalog.spaces.map(s => s.id), ...shown.map(s => s.id)])
   const viewRefs = new Set(catalog.applets.filter(a => a.kind === 'view').map(a => `view:${a.ref}`))
   return events.map(e => checkEvent(e, spaceIds, viewRefs, hidden)).filter((r): r is UsageRow => r !== null)
 }
 
 export async function recordUsage(store: UsageStore, body: unknown, catalog: Catalog, hidden: Hidden): Promise<number> {
-  const rows = checkEvents(body, catalog, hidden)
+  const others = otherSpaces(body, catalog)
+  const rows = checkEvents(body, catalog, hidden, others.length ? await store.seen(others) : [])
   if (rows.length) await store.insert(rows)
   return rows.length
 }
@@ -97,9 +125,12 @@ export async function usageReport(
 ): Promise<UsageReport> {
   if (!hasAtLeast(viewer.tier, viewer.status, 'admin')) throw new ForbiddenError('Only admins and owners see usage.')
   const { days, tz } = checkReportQuery(query)
-  const report = await store.report(days, tz)
-  // The database already left out hidden spaces; a hidden space's view opened as a tab on a
-  // space the viewer does see is left out here.
+  return visibleUsage(await store.report(days, tz), hidden)
+}
+
+// The database already left out hidden spaces; a hidden space's view opened as a tab on a space
+// the viewer does see is left out here.
+export function visibleUsage(report: UsageReport, hidden: Hidden): UsageReport {
   return {
     ...report,
     spaces: report.spaces.filter(s => !hidden.spaceIds.has(s.spaceId)),
@@ -118,6 +149,11 @@ export function supabaseUsageStore(client: Db): UsageStore {
       if (!error || error.code === '42501') return
       if (error.code === 'PGRST205' || error.code === '42P01') throw new Error(MISSING)
       throw new Error(error.message)
+    },
+    async seen(ids) {
+      const { data, error } = await client.from('spaces').select('id, folder, parent_id').in('id', ids)
+      if (error) throw new Error(error.message)
+      return (data ?? []) as SeenSpace[]
     },
     async report(days, tz) {
       const { data, error } = await client.rpc('usage_report', { p_days: days, p_tz: tz })

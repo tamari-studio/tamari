@@ -7,7 +7,7 @@ import { bundleInputProblems, packageCodeProblems, packageCssProblems, packageGu
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'package-guard-')))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 const workspaces = join(root, 'workspaces')
-const nm = join(workspaces, 'acme', '.miso', 'node_modules')
+const nm = join(workspaces, 'acme', '.tamari', 'node_modules')
 const file = join(nm, 'pkg', 'index.js')
 
 function put(files: Record<string, string>) {
@@ -19,7 +19,7 @@ function put(files: Record<string, string>) {
 
 test("a file's packages folder", () => {
   expect(packagesRoot(file)).toBe(nm)
-  expect(packagesRoot(join(workspaces, 'acme', '.miso', 'views', 'x.ts'))).toBeNull()
+  expect(packagesRoot(join(workspaces, 'acme', '.tamari', 'views', 'x.ts'))).toBeNull()
   expect(packagesRoot(join(root, 'node_modules', 'react', 'index.js'))).toBeNull()
 })
 
@@ -79,31 +79,31 @@ test("package stylesheets: plain CSS only, files only from the packages, no esca
 test("the bundle's metafile: nothing read outside the app, and packages pull in only their own files", () => {
   const app = join(root, 'app')
   const fileIn = (p: string) => join(app, p)
-  const ok = { inputs: { [fileIn('workspaces/acme/.miso/views/v.tsx')]: { imports: [{ path: fileIn('workspaces/acme/.miso/node_modules/p/i.js') }] }, [fileIn('workspaces/acme/.miso/node_modules/p/i.js')]: { imports: [{ path: fileIn('node_modules/react/index.js') }, { path: './a.png', kind: 'url-token' }, { path: 'https://x.test/a.js', external: true }] }, 'miso-runtime:acme': {} } }
+  const ok = { inputs: { [fileIn('workspaces/acme/.tamari/views/v.tsx')]: { imports: [{ path: fileIn('workspaces/acme/.tamari/node_modules/p/i.js') }] }, [fileIn('workspaces/acme/.tamari/node_modules/p/i.js')]: { imports: [{ path: fileIn('node_modules/react/index.js') }, { path: './a.png', kind: 'url-token' }, { path: 'https://x.test/a.js', external: true }] }, 'tamari-runtime:acme': {} } }
   expect(bundleInputProblems(ok, { root: app, cwd: app })).toEqual([])
   const bad = { inputs: {
-    'workspaces/acme/.miso/node_modules/p/i.js': { imports: [{ path: fileIn('workspaces/other/.miso/views/secret.tsx'), kind: 'require-call' }] },
-    'workspaces/acme/.miso/node_modules/p/s.css': { imports: [{ path: '../../../../other/.miso/s.png', kind: 'url-token' }] },
+    'workspaces/acme/.tamari/node_modules/p/i.js': { imports: [{ path: fileIn('workspaces/other/.tamari/views/secret.tsx'), kind: 'require-call' }] },
+    'workspaces/acme/.tamari/node_modules/p/s.css': { imports: [{ path: '../../../../other/.tamari/s.png', kind: 'url-token' }] },
     '/proc/self/environ': {},
     'workspaces/.git/config': {}
   } }
   const problems = bundleInputProblems(bad, { root: app, cwd: app }).join('\n')
-  expect(problems).toContain('pulled ' + fileIn('workspaces/other/.miso/views/secret.tsx'))
-  expect(problems).toContain('pulled ../../../../other/.miso/s.png')
+  expect(problems).toContain('pulled ' + fileIn('workspaces/other/.tamari/views/secret.tsx'))
+  expect(problems).toContain('pulled ../../../../other/.tamari/s.png')
   expect(problems).toContain('/proc/self/environ: the build read a file outside the app')
   expect(problems).toContain('workspaces/.git/config: the build read a file outside the app')
 })
 
 test('the build refuses a package that reads a file outside, and builds one that stays in', async () => {
   put({
-    [join(workspaces, 'acme', '.miso', 'views', 'home.tsx')]: `import { v } from 'good'\nimport { s } from 'evil'\nexport default () => v + s\n`,
+    [join(workspaces, 'acme', '.tamari', 'views', 'home.tsx')]: `import { v } from 'good'\nimport { s } from 'evil'\nexport default () => v + s\n`,
     [join(nm, 'good', 'package.json')]: JSON.stringify({ name: 'good', main: './index.js' }),
     [join(nm, 'good', 'index.js')]: `export { v } from './lib/v.js'`,
     [join(nm, 'good', 'lib', 'v.js')]: `export const v = 'good-value'`,
     [join(nm, 'evil', 'package.json')]: JSON.stringify({ name: 'evil', main: './index.js' }),
     [join(nm, 'evil', 'index.js')]: `import t from '/etc/hosts' with { type: 'text' }\nexport const s = t`
   })
-  const entry = join(workspaces, 'acme', '.miso', 'views', 'home.tsx')
+  const entry = join(workspaces, 'acme', '.tamari', 'views', 'home.tsx')
   const refused = await Bun.build({ entrypoints: [entry], target: 'browser', plugins: [packageGuardPlugin(workspaces)], throw: false })
   expect(refused.success).toBe(false)
   expect(refused.logs.map(l => l.message).join('\n')).toContain('outside the space')
@@ -117,12 +117,12 @@ test('the build refuses a package that reads a file outside, and builds one that
 test("the metafile catches a path the bundler worked out itself (a folded require)", async () => {
   const ws = join(root, 'mf', 'workspaces')
   put({
-    [join(ws, 'b', '.miso', 'secret.txt')]: 'OTHER_SPACE_SECRET',
-    [join(ws, 'a', '.miso', 'views', 'v.tsx')]: `import { t } from 'folded'\nexport default () => t\n`,
-    [join(ws, 'a', '.miso', 'node_modules', 'folded', 'package.json')]: JSON.stringify({ name: 'folded', main: './i.js' }),
-    [join(ws, 'a', '.miso', 'node_modules', 'folded', 'i.js')]: `export const t = require('../../../../b/.miso/' + 'secret.txt')\n`
+    [join(ws, 'b', '.tamari', 'secret.txt')]: 'OTHER_SPACE_SECRET',
+    [join(ws, 'a', '.tamari', 'views', 'v.tsx')]: `import { t } from 'folded'\nexport default () => t\n`,
+    [join(ws, 'a', '.tamari', 'node_modules', 'folded', 'package.json')]: JSON.stringify({ name: 'folded', main: './i.js' }),
+    [join(ws, 'a', '.tamari', 'node_modules', 'folded', 'i.js')]: `export const t = require('../../../../b/.tamari/' + 'secret.txt')\n`
   })
-  const result = await Bun.build({ entrypoints: [join(ws, 'a', '.miso', 'views', 'v.tsx')], target: 'browser', plugins: [packageGuardPlugin(ws)], metafile: true, throw: false })
+  const result = await Bun.build({ entrypoints: [join(ws, 'a', '.tamari', 'views', 'v.tsx')], target: 'browser', plugins: [packageGuardPlugin(ws)], metafile: true, throw: false })
   const metafile = (result as unknown as { metafile: Parameters<typeof bundleInputProblems>[0] }).metafile
   expect(bundleInputProblems(metafile, { root: join(root, 'mf'), cwd: process.cwd() }).join('\n')).toContain("outside the space's packages")
 })

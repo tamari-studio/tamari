@@ -29,7 +29,7 @@ export async function start(steps: Steps, log: (line: string) => void = console.
   await steps.serve()
 }
 
-/** The shell's migrations, through the same ledger and rules as `miso provision` and `miso migrate`. */
+/** The shell's migrations, through the same ledger and rules as `tamari provision` and `tamari migrate`. */
 async function migrate(): Promise<string> {
   const pg = postgresQuery(requiredEnv('DATABASE_URL'))
   try {
@@ -101,12 +101,13 @@ function prepareSpaces(): void {
 let buildId = 0
 
 /**
- * The build's environment: what it needs to write the page (the public address and key), not the
+ * The build's environment: what it needs to write the page (the public address and key, the app's
+ * name for the title and the inline config), not the
  * database's password or secret key. The build bundles company code and its packages; a way past the
  * guards (build/draft-guard.ts, build/package-guard.ts) then finds no key in its own environment.
  */
 export function buildEnv(env: Record<string, string | undefined> = process.env): Record<string, string> {
-  const keep = (name: string) => ['PATH', 'HOME', 'TMPDIR', 'TZ', 'LANG', 'NODE_ENV', 'SUPABASE_URL', 'SUPABASE_PUBLIC_URL', 'SUPABASE_PUBLISHABLE_KEY'].includes(name) || /^(BUN_|MISO_)/.test(name)
+  const keep = (name: string) => ['PATH', 'HOME', 'TMPDIR', 'TZ', 'LANG', 'NODE_ENV', 'SUPABASE_URL', 'SUPABASE_PUBLIC_URL', 'SUPABASE_PUBLISHABLE_KEY', 'APP_NAME'].includes(name) || /^(BUN_|TAMARI_|MISO_)/.test(name)
   return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => keep(e[0]) && e[1] !== undefined && !/SECRET|PASSWORD|TOKEN/.test(e[0])))
 }
 
@@ -139,7 +140,7 @@ let server: Subprocess<'ignore', 'pipe', 'inherit'> | null = null
 
 /** Start the new server, wait until it listens, then stop the old one, which finishes its requests first (serve.ts --reuse-port). */
 async function restart(): Promise<void> {
-  const next = Bun.spawn(['bun', join(ROOT, 'app', 'serve.ts'), '--reuse-port'], { cwd: ROOT, stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' })
+  const next = Bun.spawn(['bun', join(ROOT, 'app', 'serve.ts'), '--reuse-port', '--cron'], { cwd: ROOT, stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' })
   const reader = next.stdout.getReader()
   const decoder = new TextDecoder()
   let seen = ''

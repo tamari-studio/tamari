@@ -1,5 +1,5 @@
 // Packages for the spaces of the Compose install (server/spaces-volume.ts): a space may list npm
-// packages in its own .miso/package.json, and the app installs them into .miso/node_modules before
+// packages in its own .tamari/package.json, and the app installs them into .tamari/node_modules before
 // every build that needs it (cli/selfhost.ts, build()). Only there: `bun run dev`, `bun run build`
 // and Vercel install a space's packages with scripts/install-spaces.ts as before.
 //
@@ -15,7 +15,7 @@
 //   • the lockfile it made must name registry packages only (an exact version, the default registry,
 //     a sha512), and the installed tree must have no links, no paths in a package.json that leave the
 //     package, and stay under SIZE_MAX; .bin folders and config files bun or tsc would read go;
-//   • only then the folder replaces .miso/node_modules. Tamari's own spaces are left alone: their
+//   • only then the folder replaces .tamari/node_modules. Tamari's own spaces are left alone: their
 //     packages come with the image, installed from their lockfile.
 //
 // A failed install fails the build, so the change that brought it is put back
@@ -32,8 +32,10 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, linkSync, lstatSync, realpathSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { packageCssProblems } from '../build/package-guard'
+import { RUNTIME_MODULES } from '../lib/legacy'
+import { spaceDirPath } from '../lib/space-dir'
 import { PART, shippedFolders } from './spaces-volume'
 
 export const DEPS_MAX = 30
@@ -55,7 +57,7 @@ export const VERSION = new RegExp(`^${SEMVER}$`)
 export const MIN_RELEASE_AGE_S = 3 * 24 * 60 * 60
 const EXACT = new RegExp(`^${SEMVER}$`)
 // Names the build maps itself (build/plugins.ts): a package with one of them would never be used.
-const RESERVED = (name: string) => name === 'miso' || name === 'moi' || name.startsWith('@miso/')
+const RESERVED = (name: string) => RUNTIME_MODULES.includes(name) || name.startsWith('@tamari/') || name.startsWith('@miso/')
 // What bun, npm, yarn or pnpm read as their own settings: never in a space.
 export const CONFIG_FILES = ['.npmrc', 'bunfig.toml', '.yarnrc', '.yarnrc.yml', '.pnpmfile.cjs']
 
@@ -284,8 +286,8 @@ const readStamp = (nodeModules: string): string | null => {
 }
 
 /** A space's package.json text, or null. Never through a link. */
-function packageText(miso: string): string | null {
-  const file = join(miso, 'package.json')
+function packageText(spaceDir: string): string | null {
+  const file = join(spaceDir, 'package.json')
   try {
     if (!lstatSync(file).isFile()) throw new Error('package.json is not a plain file.')
   } catch (err) {
@@ -338,7 +340,7 @@ function writeStub(nodeModules: string, name: string): void {
 export type SyncResult = { ok: true; changed: string[] } | { ok: false; errors: string; changed: string[] }
 
 /**
- * Brings every space's .miso/node_modules in line with its package.json, before a build in the
+ * Brings every space's .tamari/node_modules in line with its package.json, before a build in the
  * Compose install (cli/selfhost.ts). `appHas`: a package the app itself has installed. A stamp in
  * node_modules says what it was made from, so an unchanged space costs nothing; a node_modules
  * without one (not made here) is replaced.
@@ -386,13 +388,13 @@ export async function syncSpacePackages(
   const live = spaces.filter(s => s.draft !== true)
   const drafts = spaces.filter(s => s.draft === true)
   for (const { folder } of live) {
-    const miso = join(dir, folder, '.miso')
-    const nodeModules = join(miso, 'node_modules')
+    const spaceDir = spaceDirPath(join(dir, folder))
+    const nodeModules = join(spaceDir, 'node_modules')
     try {
       for (const name of CONFIG_FILES) {
-        if (existsSync(join(miso, name)) || existsSync(join(dir, folder, name))) throw new Error(`${name} is a package manager's settings, which a space may not have. Delete it.`)
+        if (existsSync(join(spaceDir, name)) || existsSync(join(dir, folder, name))) throw new Error(`${name} is a package manager's settings, which a space may not have. Delete it.`)
       }
-      const text = packageText(miso)
+      const text = packageText(spaceDir)
       const deps = text === null ? {} : packageDeps(text)
       if (!Object.keys(deps).length) {
         if (existsSync(nodeModules)) {
@@ -436,21 +438,21 @@ export async function syncSpacePackages(
         rmSync(at, { recursive: true, force: true })
       }
     } catch (err) {
-      errors.push(`${folder}/.miso/package.json: ${err instanceof Error ? err.message : err}`)
+      errors.push(`${folder}/${basename(spaceDirPath(join(dir, folder)))}/package.json: ${err instanceof Error ? err.message : err}`)
     }
   }
 
   for (const { folder, draftOf } of drafts) {
-    const miso = join(dir, folder, '.miso')
-    const nodeModules = join(miso, 'node_modules')
+    const spaceDir = spaceDirPath(join(dir, folder))
+    const nodeModules = join(spaceDir, 'node_modules')
     try {
       for (const name of CONFIG_FILES) {
-        if (existsSync(join(miso, name)) || existsSync(join(dir, folder, name))) throw new Error(`${name} is a package manager's settings, which a space may not have. Delete it.`)
+        if (existsSync(join(spaceDir, name)) || existsSync(join(dir, folder, name))) throw new Error(`${name} is a package manager's settings, which a space may not have. Delete it.`)
       }
-      const text = packageText(miso)
+      const text = packageText(spaceDir)
       const deps = text === null ? {} : packageDeps(text)
       // What the live space has installed, which an admin approved: a copy may use it.
-      const liveModules = draftOf && PART.test(draftOf) ? join(dir, draftOf, '.miso', 'node_modules') : null
+      const liveModules = draftOf && PART.test(draftOf) ? join(spaceDirPath(join(dir, draftOf)), 'node_modules') : null
       const liveStamp = liveModules && readStamp(liveModules)?.startsWith('i:') ? readStamp(liveModules)! : null
       const liveHas = new Set(liveStamp ? topLevelPackages(liveModules!) : [])
       const stubs = Object.keys(deps).filter(name => !liveHas.has(name) && !appHas(name)).sort()
@@ -477,7 +479,7 @@ export async function syncSpacePackages(
         rmSync(at, { recursive: true, force: true })
       }
     } catch (err) {
-      errors.push(`${folder}/.miso/package.json: ${err instanceof Error ? err.message : err}`)
+      errors.push(`${folder}/${basename(spaceDirPath(join(dir, folder)))}/package.json: ${err instanceof Error ? err.message : err}`)
     }
   }
 

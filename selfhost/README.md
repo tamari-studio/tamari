@@ -79,9 +79,9 @@ space, `spaces.json` (the sidebar's list) and a git repo with their history.
   an upgrade is Tamari with only its own spaces. The log says so in capitals.
 - The history: `docker compose exec app git -C workspaces log`. To undo a change, use git in the same
   way (`git -C workspaces checkout -- <folder>`, or `revert`); the app rebuilds by itself.
-- **Packages.** A space may list npm packages in its `.miso/package.json` (`dependencies` only,
+- **Packages.** A space may list npm packages in its `.tamari/package.json` (`dependencies` only,
   exact registry versions such as `4.1.0`). Before each build the app installs what changed into the
-  space's `.miso/node_modules`, from the npm registry, without install scripts and without any keys
+  space's `.tamari/node_modules`, from the npm registry, without install scripts and without any keys
   in the install's environment. The packages' own dependencies resolve only to releases at least 3
   days old, and the lockfile is kept in the volume's `.git/` for the next install of the same list. It refuses `file:`, `link:`, git and web addresses (also among the
   packages' own dependencies), scripts, `overrides`, `trustedDependencies`, a `.npmrc` or

@@ -6,8 +6,8 @@
 -- On a database where 20261021000000…0400 haven't run yet, add `-v unapplied=1` to run them inside
 -- the transaction first.
 --
--- Expected: the spaces account sees miso `t` with 1 record and writes one more; its space insert is
--- refused; the admin-added and the forged member see miso `f` with 0 records, and the forged
+-- Expected: the spaces account sees the space `miso` (`t`) with 1 record and writes one more; its space insert is
+-- refused; the admin-added and the forged member see the space `miso` (`f`) with 0 records, and the forged
 -- member's insert is refused; no junk space exists.
 begin;
 \if :{?unapplied}

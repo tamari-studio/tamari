@@ -2,14 +2,14 @@
  * Shared records: data any space can read, kept in `miso.records` on the shared
  * Supabase project instead of in files next to one space's code.
  *
- *   import { collection } from '@miso/store'
+ *   import { collection } from '@tamari/store'
  *   const snapshots = collection<KpiSnapshot>('kpi-snapshots')
  *   await snapshots.put('2026-09-26', snapshot)
  *   const latest = await snapshots.list({ limit: 30 })
  *
  * Server-side only — call it from a `*.server.ts` file. It reads with the
- * brokered session `@miso/dto-core`'s `session.ts` hands out (plan 31): local
- * miso's loopback broker, or the hosted app's per-call token. There is no
+ * brokered session `@tamari/dto-core`'s `session.ts` hands out (plan 31): local
+ * Tamari's loopback broker, or the hosted app's per-call token. There is no
  * password anywhere — a call with no broker configured throws.
  *
  * Collections are global: a collection written by one space is readable from
@@ -25,7 +25,7 @@
  * record in your server function before you hand it to a view.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { dtoAccessToken } from '@miso/dto-core/session'
+import { dtoAccessToken } from '@tamari/dto-core/session'
 
 export type StoredRecord<T> = {
   key: string
@@ -85,13 +85,20 @@ const SCHEMA = 'miso'
 const COLLECTION_NAME = /^[a-z0-9][a-z0-9._-]*$/
 const HISTORY_MAX = 200
 // The store writes as the spaces account, so the database can't see which member is behind a
-// call. The shell puts their id in the call's env (@miso/caller); sent along with a write, the
+// call. The shell puts their id in the call's env (@tamari/caller); sent along with a write, the
 // history records them. The database takes this header only from a service account's session.
+// This header goes to the database, not to our own server: the change-history trigger (migration
+// 20261123000200) reads `x-miso-caller`, and a migration that has run can't change. So it is sent
+// under its old name, and under the new one next to it.
 const CALLER_HEADER = 'x-miso-caller'
+const CALLER_HEADER_NEW = 'x-tamari-caller'
+
+// TAMARI_* first, then the old MISO_* name of the same variable (a shell from before the rename sets only that).
+const env = (name: string): string | undefined => process.env[name] || process.env[name.replace(/^TAMARI_/, 'MISO_')] || undefined
 
 function asCaller<Q extends { setHeader(name: string, value: string): Q }>(query: Q): Q {
-  const caller = process.env.MISO_CALLER_ID
-  return caller ? query.setHeader(CALLER_HEADER, caller) : query
+  const caller = env('TAMARI_CALLER_ID')
+  return caller ? query.setHeader(CALLER_HEADER, caller).setHeader(CALLER_HEADER_NEW, caller) : query
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -103,8 +110,8 @@ function required(name: string): string {
   const value = process.env[name]
   if (!value) {
     throw new Error(
-      `[@miso/store] ${name} is not set. The store needs SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY, ` +
-        `and a session from miso's broker (plan 31).`
+      `[@tamari/store] ${name} is not set. The store needs SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY, ` +
+        `and a session from Tamari's broker (plan 31).`
     )
   }
   return value
@@ -115,7 +122,7 @@ async function client(): Promise<Db> {
   const key = required('SUPABASE_PUBLISHABLE_KEY')
   if ((await dtoAccessToken()) === null) {
     throw new Error(
-      '[@miso/store] No DTO session here: run inside miso (MISO_DTO_SESSION_URL) or the hosted app (MISO_DTO_ACCESS_TOKEN).'
+      '[@tamari/store] No DTO session here: run inside Tamari (TAMARI_DTO_SESSION_URL) or the hosted app (TAMARI_DTO_ACCESS_TOKEN).'
     )
   }
   return (brokered ??= createClient(url, key, {
@@ -139,16 +146,16 @@ function toRecord<T>(row: Row): StoredRecord<T> {
   }
 }
 
-// The hosted app runs each server call with MISO_SPACE_ID set to the calling
-// space; local miso doesn't, so a record written locally has no space.
+// The hosted app runs each server call with TAMARI_SPACE_ID set to the calling
+// space; local Tamari doesn't, so a record written locally has no space.
 function currentSpace(explicit?: string): string | null {
-  return explicit ?? process.env.MISO_SPACE_ID ?? null
+  return explicit ?? env('TAMARI_SPACE_ID') ?? null
 }
 
 export function collection<T = unknown>(name: string, options: { space?: string } = {}) {
   if (!COLLECTION_NAME.test(name)) {
     throw new Error(
-      `[@miso/store] "${name}" is not a valid collection name (lowercase letters, digits, . _ -).`
+      `[@tamari/store] "${name}" is not a valid collection name (lowercase letters, digits, . _ -).`
     )
   }
 
@@ -164,7 +171,7 @@ export function collection<T = unknown>(name: string, options: { space?: string 
         .select('key, data, space_id, created_at, updated_at')
         .single<Row>()
     )
-    if (error) throw new Error(`[@miso/store] put ${name}/${key}: ${error.message}`)
+    if (error) throw new Error(`[@tamari/store] put ${name}/${key}: ${error.message}`)
     return toRecord<T>(data)
   }
 
@@ -179,7 +186,7 @@ export function collection<T = unknown>(name: string, options: { space?: string 
         .eq('collection', name)
         .eq('key', key)
         .maybeSingle<Row>()
-      if (error) throw new Error(`[@miso/store] get ${name}/${key}: ${error.message}`)
+      if (error) throw new Error(`[@tamari/store] get ${name}/${key}: ${error.message}`)
       return data ? toRecord<T>(data) : null
     },
 
@@ -196,7 +203,7 @@ export function collection<T = unknown>(name: string, options: { space?: string 
           ? query.order('key', { ascending: order === 'key' })
           : query.order('updated_at', { ascending: order === 'oldest' })
       const { data, error } = await query.limit(list.limit ?? 1000)
-      if (error) throw new Error(`[@miso/store] list ${name}: ${error.message}`)
+      if (error) throw new Error(`[@tamari/store] list ${name}: ${error.message}`)
       return ((data ?? []) as Row[]).map(row => toRecord<T>(row))
     },
 
@@ -212,7 +219,7 @@ export function collection<T = unknown>(name: string, options: { space?: string 
           { onConflict: 'collection,key', count: 'exact' }
         )
       )
-      if (error) throw new Error(`[@miso/store] putMany ${name}: ${error.message}`)
+      if (error) throw new Error(`[@tamari/store] putMany ${name}: ${error.message}`)
       return count ?? entries.length
     },
 
@@ -221,7 +228,7 @@ export function collection<T = unknown>(name: string, options: { space?: string 
       const { error } = await asCaller(
         supabase.from('records').delete().eq('collection', name).eq('key', key)
       )
-      if (error) throw new Error(`[@miso/store] remove ${name}/${key}: ${error.message}`)
+      if (error) throw new Error(`[@tamari/store] remove ${name}/${key}: ${error.message}`)
     },
 
     /** One record's versions, newest first. Empty when it hasn't changed since history started. */
@@ -236,13 +243,13 @@ export function collection<T = unknown>(name: string, options: { space?: string 
         .eq('key', key)
         .order('version', { ascending: false })
         .limit(limit)
-      if (error) throw new Error(`[@miso/store] history ${name}/${key}: ${error.message}`)
+      if (error) throw new Error(`[@tamari/store] history ${name}/${key}: ${error.message}`)
       const rows = (data ?? []) as VersionRow[]
       const ids = [...new Set(rows.flatMap(r => (r.actor ? [r.actor] : [])))]
       const actors = new Map<string, ActorRow>()
       if (ids.length) {
         const names = await supabase.rpc('history_actors', { p_ids: ids })
-        if (names.error) throw new Error(`[@miso/store] history ${name}/${key}: ${names.error.message}`)
+        if (names.error) throw new Error(`[@tamari/store] history ${name}/${key}: ${names.error.message}`)
         for (const a of (names.data ?? []) as ActorRow[]) actors.set(a.user_id, a)
       }
       return rows.map(r => {
@@ -266,7 +273,7 @@ export function collection<T = unknown>(name: string, options: { space?: string 
     async restore(key: string, version: number): Promise<StoredRecord<T>> {
       if (!Number.isInteger(version) || version < 1) {
         throw new Error(
-          `[@miso/store] restore ${name}/${key}: ${String(version)} is not a version number.`
+          `[@tamari/store] restore ${name}/${key}: ${String(version)} is not a version number.`
         )
       }
       const supabase = await client()
@@ -278,8 +285,8 @@ export function collection<T = unknown>(name: string, options: { space?: string 
         .eq('key', key)
         .eq('version', version)
         .maybeSingle<{ data: unknown }>()
-      if (error) throw new Error(`[@miso/store] restore ${name}/${key}: ${error.message}`)
-      if (!data) throw new Error(`[@miso/store] restore ${name}/${key}: there is no version ${version}.`)
+      if (error) throw new Error(`[@tamari/store] restore ${name}/${key}: ${error.message}`)
+      if (!data) throw new Error(`[@tamari/store] restore ${name}/${key}: there is no version ${version}.`)
       return put(key, data.data as T)
     }
   }

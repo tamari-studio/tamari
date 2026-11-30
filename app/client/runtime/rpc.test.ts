@@ -17,7 +17,7 @@ beforeEach(() => {
   borrowRetry.delayMs = 0
   setCurrentSpace(null)
   globalThis.fetch = (async (url: string, init: RequestInit) => {
-    sent.push({ url, space: new Headers(init.headers).get('x-miso-space') })
+    sent.push({ url, space: new Headers(init.headers).get('x-tamari-space') })
     return replies.shift() ?? new Response(stringify('ok'))
   }) as typeof fetch
 })
@@ -34,7 +34,7 @@ function mount(spaceId: string, folder: string): symbol {
   return token
 }
 
-const refused = () => new Response('Not found', { status: 404, headers: { 'x-miso-borrow': 'refused' } })
+const refused = () => new Response('Not found', { status: 404, headers: { 'x-tamari-borrow': 'refused' } })
 
 test('a borrowed widget calls as the space displaying it, even before the shell sets one', async () => {
   mount('sp-mgmt', 'ops')

@@ -14,7 +14,7 @@ import { CODE_NOT_EXCHANGED, LINK_USED, linkNotice, withoutLinkParams } from './
 import { Toaster } from './lib/toast'
 import { getSupabase, setSupabase } from './runtime/session'
 import { TooltipProvider } from './ui/tooltip'
-import { APP_NAME } from '../lib/brand'
+import { APP_NAME, escapeHtml, setAppName, WORDMARK } from '../lib/brand'
 
 // No refetch on window focus by default: the workspace opts back in (queries.ts), and every other
 // shell query refetches when its page mounts after 30 s.
@@ -33,8 +33,10 @@ const queryClient = new QueryClient({
 function mirrorTokenCookie(session: Session | null): void {
   const secure = location.protocol === 'https:' ? '; Secure' : ''
   document.cookie = session
-    ? `miso_token=${session.access_token}; Path=/api/files; SameSite=Lax; Max-Age=3600${secure}`
-    : `miso_token=; Path=/api/files; Max-Age=0${secure}`
+    ? `tamari_token=${session.access_token}; Path=/api/files; SameSite=Lax; Max-Age=3600${secure}`
+    : `tamari_token=; Path=/api/files; Max-Age=0${secure}`
+  // The cookie's name before the rename: drop a leftover one so it can't outlive a sign-out.
+  document.cookie = `miso_token=; Path=/api/files; Max-Age=0${secure}`
 }
 
 // Everything the first screen waits for, requested together instead of one after another
@@ -115,7 +117,7 @@ function Root({ linkProblem, hadCode, config }: { linkProblem?: string; hadCode:
 // The build writes the config into index.html when it has the environment (Vercel builds do);
 // otherwise ask the server for it.
 async function loadConfig(): Promise<ClientConfig> {
-  const inline = document.getElementById('miso-config')?.textContent
+  const inline = document.getElementById('tamari-config')?.textContent
   if (inline) return JSON.parse(inline) as ClientConfig
   const res = await fetch('/api/config')
   if (!res.ok) throw new Error(`The ${APP_NAME} server isn't configured (${res.status}).`)
@@ -133,6 +135,8 @@ async function boot() {
   let linkProblem = linkNotice(location.search, location.hash)
   const hadCode = new URLSearchParams(location.search).has('code')
   const config = await loadConfig()
+  if (config.appName) setAppName(config.appName)
+  document.title = WORDMARK
   setSupabase(
     createClient(config.supabaseUrl, config.supabasePublishableKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' }
@@ -158,5 +162,5 @@ async function boot() {
 
 boot().catch((err: Error) => {
   document.getElementById('root')!.innerHTML =
-    `<p style="font:14px system-ui;padding:2rem">${APP_NAME} couldn't start: ${err.message.replace(/</g, '&lt;')}</p>`
+    `<p style="font:14px system-ui;padding:2rem">${escapeHtml(`${APP_NAME} couldn't start: ${err.message}`)}</p>`
 })

@@ -1,0 +1,11 @@
+{
+  "name": "@tamari/functions",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Types for a space's public (*.public.ts) and cron (*.cron.ts) functions. Types only.",
+  "exports": {
+    ".": "./index.ts"
+  }
+}

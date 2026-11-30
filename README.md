@@ -36,14 +36,14 @@ and what to do when something is wrong.
 ## Build a space
 
 A new install has one space, **Tamari**, with the page **How Tamari works**. A space is a folder
-with views, widgets and server functions in `.miso/`. You can build one three ways:
+with views, widgets and server functions in `.tamari/`. You can build one three ways:
 
 - **With your AI tool.** On a Docker install, connect Claude Code or another MCP tool to Tamari
   (**Settings → Personal → Connect your AI**) and ask it to build the space. Tamari builds and keeps
   each change only when it passes the checks.
 - **From a starter.** `template/` has a first space for seven kinds of team, and `community/` has
   more.
-- **By hand.** Write the files in `workspaces/<folder>/.miso/` and add the space to `spaces.json`.
+- **By hand.** Write the files in `workspaces/<folder>/.tamari/` and add the space to `spaces.json`.
 
 [docs/spaces.md](docs/spaces.md) explains how spaces, views, widgets and server functions work.
 Read [docs/space-design.md](docs/space-design.md) before you build a view or widget.
@@ -69,14 +69,27 @@ Before you send a change, run `bun run typecheck`, `bun run test` and `bun run b
 ## Run it for an organisation
 
 An organisation can also keep its spaces in its own repo and install a tagged release of Tamari
-into it with the `miso` command (`miso init`, `miso install`, `miso update`). See
+into it with the `tamari` command (`tamari init`, `tamari install`, `tamari update`). See
 [docs/org-repos.md](docs/org-repos.md).
 
 ## Names
 
-Tamari was called miso. The `miso` command, the `.miso/` folders, the `@miso/*` packages, the
-`MISO_*` variables and the `miso` database schema keep that name.
+Tamari was called miso. The old names (the `miso` command, `.miso/` folders, `@miso/*` packages and
+`MISO_*` variables) still work as fallbacks for org repos on older layouts, and the database schema
+is still called `miso`.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+Tamari is open source, not open core: every feature is in this repo, and there is no paid edition.
+
+- **The shell and the parts that run it** (`app/`, `api/`, `cli/`, `selfhost/`, `supabase/`, and
+  the spaces Tamari ships, `workspaces/tamari` and `workspaces/vault`) are under the GNU Affero
+  General Public License, version 3 only. See [LICENSE](LICENSE). You may use, change and host Tamari yourself for free. If you run a modified
+  Tamari as a service for others, you must offer them the source of your changes.
+- **What your own code imports or copies** (`packages/`, `app/vendor/dto-core/`, `template/`,
+  `community/`) is under the MIT licence. Each of these folders has its own `LICENSE` file.
+- **Spaces you build that run in Tamari and use its packages are yours. They are not covered by the
+  AGPL, and you need not publish them.** This is an additional permission under section 7 of the
+  AGPL, written out in [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md).
+
+Releases before this change were published under the MIT licence and stay under it.

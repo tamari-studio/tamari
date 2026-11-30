@@ -22,7 +22,7 @@ describe('docker runtime', () => {
   })
 
   test('the Dockerfile and .dockerignore are written once and never overwritten', () => {
-    const root = mkdtempSync(join(tmpdir(), 'miso-docker-'))
+    const root = mkdtempSync(join(tmpdir(), 'tamari-docker-'))
     expect(writeDockerFiles(root)).toEqual({ wrote: ['Dockerfile', '.dockerignore'], kept: [] })
     writeFileSync(join(root, 'Dockerfile'), 'edited by the org')
     expect(writeDockerFiles(root)).toEqual({ wrote: [], kept: ['Dockerfile', '.dockerignore'] })
@@ -43,7 +43,7 @@ describe('the Dockerfile template', () => {
   })
 
   test('reads the private shell with a build secret, never a build argument', () => {
-    expect(dockerfile).toContain('--mount=type=secret,id=MISO_SHELL_TOKEN')
+    expect(dockerfile).toContain('--mount=type=secret,id=TAMARI_SHELL_TOKEN')
     expect(dockerfile).not.toMatch(/^ARG .*TOKEN/m)
     expect(dockerfile).not.toMatch(/^ENV .*TOKEN/m)
   })
@@ -58,10 +58,10 @@ describe('the Dockerfile template', () => {
     expect(dockerfile).not.toMatch(/SUPABASE_\w+=[A-Za-z0-9_:/-]{8,}/)
   })
 
-  test('its sed lines read the repo and the pin from a miso.yaml with comments', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'miso-sed-'))
-    mkdirSync(join(dir, '.miso'))
-    writeFileSync(join(dir, '.miso', 'miso.yaml'), configText({ ...base, runtime: 'docker' }))
+  test('its sed lines read the repo and the pin from a tamari.yaml with comments', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tamari-sed-'))
+    mkdirSync(join(dir, '.tamari'))
+    writeFileSync(join(dir, '.tamari', 'tamari.yaml'), configText({ ...base, runtime: 'docker' }))
     const line = (name: string) => dockerfile.split('\n').find(l => l.startsWith(`${name}=$(sed`))!
     const run = (name: string) => {
       const out = Bun.spawnSync(['sh', '-c', `${line(name)}; printf %s "$${name}"`], { cwd: dir, stdout: 'pipe' })
@@ -75,10 +75,10 @@ describe('the Dockerfile template', () => {
 describe('the .dockerignore template', () => {
   test('keeps keys, installs, and the Mac-local shell out of the build', () => {
     const lines = dockerignore.split('\n')
-    for (const pattern of ['.env', '.env.*', '**/.env', '**/.env.*', '.miso/shell', '.miso/vercel', '**/node_modules', '.git']) expect(lines).toContain(pattern)
+    for (const pattern of ['.env', '.env.*', '**/.env', '**/.env.*', '.tamari/shell', '.tamari/vercel', '**/node_modules', '.git']) expect(lines).toContain(pattern)
     // The spaces and the pin are what the build needs.
-    expect(lines).not.toContain('.miso')
-    expect(lines).not.toContain('.miso/spaces')
-    expect(lines).not.toContain('.miso/miso.yaml')
+    expect(lines).not.toContain('.tamari')
+    expect(lines).not.toContain('.tamari/spaces')
+    expect(lines).not.toContain('.tamari/tamari.yaml')
   })
 })

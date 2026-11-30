@@ -60,3 +60,22 @@ export async function googleEnabled(supabaseUrl: string, key: string, fetchImpl:
     return true
   }
 }
+
+// Google's sign-in options: always the account chooser, and `hd` (only that organisation's accounts
+// in it) when the install has one allowed sign-up domain (GET /api/sign-in-domain). A hint only:
+// who gets in is still decided by the server.
+export function googleQueryParams(domain: string | null | undefined): Record<string, string> {
+  return { ...(domain ? { hd: domain } : {}), prompt: 'select_account' }
+}
+
+// The hint, or null when there is none or it can't be read: sign-in never waits on it.
+export async function signInDomain(): Promise<string | null> {
+  try {
+    const res = await fetch('/api/sign-in-domain')
+    if (!res.ok) return null
+    const { domain } = (await res.json()) as { domain?: unknown }
+    return typeof domain === 'string' && domain ? domain : null
+  } catch {
+    return null
+  }
+}

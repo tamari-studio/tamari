@@ -1,8 +1,12 @@
 // The guided tour: one card at a time, pointing at the real thing in the shell where there is one
-// (a `data-tour` anchor), with the rest of the screen dimmed. What it says is in lib/onboarding.ts.
+// (a `data-tour` anchor), with the rest of the screen dimmed. What it says is in lib/onboarding.ts
+// (the general tour) or a space's own `.tamari/tour.json` (spaceTourSteps).
+//
+// `onClose(remember)`: true for Skip, Don't show again and Done, which keep it from opening by
+// itself again; false for Esc, which only closes it until the next load.
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { placeCard, TOUR_STEPS, visibleSteps, type Box, type TourStep } from '../lib/onboarding'
+import { placeCard, visibleSteps, type Box, type TourStep } from '../lib/onboarding'
 import { Button } from '../ui/button'
 import { Dialog, DialogDescription, DialogPortal, DialogTitle } from '../ui/dialog'
 import { cn } from '../ui/utils'
@@ -18,7 +22,10 @@ function anchor(target: string | undefined): HTMLElement | null {
 
 type Layout = { hole: Box | null; card: { top: number; left: number } }
 
-export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) {
+// `onStep`: each step as it shows, so a space tour can open the tab it points at.
+type Props = { open: boolean; steps: readonly TourStep[]; onClose: (remember: boolean) => void; onStep?: (step: TourStep) => void }
+
+export function Tour({ open, steps: allSteps, onClose, onStep }: Props) {
   const [steps, setSteps] = useState<TourStep[]>([])
   const [index, setIndex] = useState(0)
   const [card, setCard] = useState<HTMLElement | null>(null)
@@ -29,9 +36,9 @@ export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) 
   // Which steps this viewer gets is settled when the tour opens.
   useLayoutEffect(() => {
     if (!open) return
-    setSteps(visibleSteps(TOUR_STEPS, target => anchor(target) !== null, window.matchMedia('(pointer: coarse)').matches))
+    setSteps(visibleSteps(allSteps, target => anchor(target) !== null, window.matchMedia('(pointer: coarse)').matches))
     setIndex(0)
-  }, [open])
+  }, [open, allSteps])
 
   const measure = useCallback(() => {
     if (!card || !step) return
@@ -46,6 +53,15 @@ export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) 
   }, [card, step])
 
   useLayoutEffect(measure, [measure])
+  // A tab the step opens may draw a moment later (one that was closed is reopened): measure again then.
+  useEffect(() => {
+    const timer = setTimeout(measure, 250)
+    return () => clearTimeout(timer)
+  }, [measure])
+  useEffect(() => {
+    if (open && step) onStep?.(step)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, step])
   useEffect(() => {
     if (!open) return
     window.addEventListener('resize', measure)
@@ -53,11 +69,13 @@ export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) 
   }, [open, measure])
 
   const last = index === steps.length - 1
-  const next = () => (last ? onClose() : setIndex(index + 1))
+  // On the first step the step count makes room for Don't show again.
+  const offer = index === 0 && !last
+  const next = () => (last ? onClose(true) : setIndex(index + 1))
   const back = () => setIndex(Math.max(0, index - 1))
 
   return (
-    <Dialog open={open && step !== undefined} onOpenChange={isOpen => !isOpen && onClose()} disablePointerDismissal>
+    <Dialog open={open && step !== undefined} onOpenChange={isOpen => !isOpen && onClose(false)} disablePointerDismissal>
       <DialogPortal>
         {/* The dim is this box's shadow, so the anchor inside it stays bright. No anchor: a point, all dim. */}
         <div
@@ -90,11 +108,19 @@ export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) 
                 <DialogDescription>{step.body}</DialogDescription>
               </div>
               <div className="flex items-center gap-2">
-                <span className="flex-1 text-xs text-muted-foreground">
-                  {index + 1} of {steps.length}
-                </span>
+                {offer ? (
+                  <span className="flex-1">
+                    <Button variant="ghost" size="sm" className="-ml-2.5 text-muted-foreground" onClick={() => onClose(true)}>
+                      Don't show again
+                    </Button>
+                  </span>
+                ) : (
+                  <span className="flex-1 text-xs text-muted-foreground">
+                    {index + 1} of {steps.length}
+                  </span>
+                )}
                 {!last && (
-                  <Button variant="ghost" size="sm" onClick={onClose}>
+                  <Button variant="ghost" size="sm" onClick={() => onClose(true)}>
                     Skip
                   </Button>
                 )}

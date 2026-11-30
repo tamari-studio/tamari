@@ -13,11 +13,20 @@ const port = Number(process.env.PORT ?? 13380)
 
 const entry = join(ROOT, 'api', '_generated', 'server-entry.js')
 if (!existsSync(entry) || !existsSync(join(DIST, 'index.html'))) {
-  console.error('miso: no build yet — run `bun run build` (or `bun run dev`).')
+  console.error('tamari: no build yet — run `bun run build` (or `bun run dev`).')
   process.exit(1)
 }
-const { createMisoApp } = (await import(entry)) as { createMisoApp: (root?: string) => { fetch: (r: Request) => Response | Promise<Response> } }
-const app = createMisoApp(ROOT)
+const { createTamariApp, startTamariCrons } = (await import(entry)) as {
+  createTamariApp: (root?: string) => { fetch: (r: Request) => Response | Promise<Response> }
+  // Absent from a build older than cron functions.
+  startTamariCrons?: () => { stop: () => void }
+}
+const app = createTamariApp(ROOT)
+
+// Space cron functions (server/space-cron.ts): with --cron (the Compose install) or TAMARI_CRON=1 (MISO_CRON before the rename).
+// Off under `bun run dev` by default, so a laptop doesn't run a team's jobs (and send their mail).
+const cronOn = process.argv.includes('--cron') || ['1', 'on'].includes(process.env.TAMARI_CRON ?? process.env.MISO_CRON ?? '')
+const crons = cronOn ? startTamariCrons?.() : undefined
 
 // The same policy as vercel.json, except that connect-src names this app's Supabase instead of any
 // https host: a local Supabase is http, a hosted one https, and the origin is known here.
@@ -59,11 +68,12 @@ const server = Bun.serve({
   }
 })
 
-console.log(`miso: hosted app on http://localhost:${port}`)
+console.log(`tamari: hosted app on http://localhost:${port}`)
 
 if (reusePort) {
   // The next server already listens: take no new requests, finish the ones in flight, then go.
   process.on('SIGTERM', () => {
+    crons?.stop()
     setTimeout(() => process.exit(0), 30_000).unref()
     void server.stop().then(() => process.exit(0))
   })

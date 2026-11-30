@@ -1,9 +1,10 @@
 {
-  "name": "@miso/caller",
+  "name": "@tamari/caller",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
-  "description": "Who is calling a space's server function: the verified member the hosted app passes in. Server-side only.",
+  "description": "Who is calling a space's server function, and access tokens for their sign-in connectors. Server-side only.",
   "exports": {
     ".": "./index.ts"
   }

@@ -1,10 +1,10 @@
 // rootResolverPlugin against small fixture packages, built the way app/build.ts builds:
 // the client as a browser bundle, the server for bun.
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { appletRuntimePlugin, browserEntry, rootResolverPlugin, tablerModule, tablerNames } from './plugins'
+import { appletRuntimePlugin, browserEntry, resolveOrgPackage, ROOT, rootResolverPlugin, tablerModule, tablerNames } from './plugins'
 
 const dirs: string[] = []
 afterAll(() => {
@@ -226,4 +226,86 @@ describe('appletRuntimePlugin', () => {
       expect(result.success).toBe(false)
     })
   }
+
+  for (const kind of ['public', 'cron'] as const) {
+    test(`a .${kind}.ts file can't be imported by a view`, async () => {
+      const entry = fixture('')
+      const file = join(entry, '..', 'lib', `hook.${kind}.ts`)
+      mkdirSync(join(file, '..'), { recursive: true })
+      writeFileSync(file, `export async function hook() { return 'SERVER_ONLY_SECRET' }\n`)
+      writeFileSync(entry, `import { hook } from './lib/hook.${kind}'\nconsole.log(hook)\n`)
+      const result = await Bun.build({ entrypoints: [entry], target: 'browser', format: 'esm', plugins: [appletRuntimePlugin()], throw: false })
+      const text = (await Promise.all(result.outputs.map(o => o.text()))).join('\n')
+      expect(text).not.toContain('SERVER_ONLY_SECRET')
+      expect(result.success).toBe(false)
+    })
+  }
+})
+
+describe('org packages', () => {
+  const ORG = join(ROOT, 'org-packages')
+  const already = existsSync(ORG)
+  const write = (path: string, text: string) => {
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, text)
+  }
+  // Fixture packages in the app's own org-packages/, where `miso vercel prepare` puts them. Made once
+  // before the plugin lists them, removed after. Skipped in a clone that has real org packages.
+  if (!already) {
+    write(join(ORG, '@plugtest', 'core', 'package.json'), JSON.stringify({ name: '@plugtest/core', exports: { '.': './index.ts', './sub': './sub.ts' } }))
+    write(join(ORG, '@plugtest', 'core', 'index.ts'), `export const core = 'ORG_CORE'\n`)
+    write(join(ORG, '@plugtest', 'core', 'sub.ts'), `export const sub = 'ORG_SUB'\n`)
+    write(join(ORG, '@plugtest', 'plain', 'package.json'), JSON.stringify({ name: '@plugtest/plain' }))
+    write(join(ORG, '@plugtest', 'plain', 'index.ts'), `export const plain = 'ORG_PLAIN'\n`)
+    write(join(ORG, '@plugtest', 'plain', 'lib', 'deep.ts'), `export const deep = 'ORG_DEEP'\n`)
+    // The org's @miso/dto-core: a superset of the shell's vendored subset.
+    write(join(ORG, '@miso', 'dto-core', 'package.json'), JSON.stringify({ name: '@miso/dto-core', exports: { './queries': './queries.ts', './tier': './tier.ts' } }))
+    write(join(ORG, '@miso', 'dto-core', 'queries.ts'), `export const queries = 'ORG_QUERIES'\n`)
+    write(join(ORG, '@miso', 'dto-core', 'tier.ts'), `export const TIER_ORDER = 'ORG_TIER'\n`)
+    // An org package that imports another org package, as a space would.
+    write(join(ORG, '@plugtest', 'user', 'entry.ts'), [
+      `import { core } from '@plugtest/core'`,
+      `import { sub } from '@plugtest/core/sub'`,
+      `import { plain } from '@plugtest/plain'`,
+      `import { deep } from '@plugtest/plain/lib/deep'`,
+      `import { queries } from '@miso/dto-core/queries'`,
+      `import { TIER_ORDER } from '@miso/dto-core/tier'`,
+      `console.log(core, sub, plain, deep, queries, TIER_ORDER)`,
+      ''
+    ].join('\n'))
+    write(join(ORG, '@plugtest', 'user', 'missing.ts'), `import { x } from '@plugtest/core/nope'\nconsole.log(x)\n`)
+  }
+  afterAll(() => {
+    if (!already) rmSync(ORG, { recursive: true, force: true })
+  })
+
+  test.skipIf(already)('org code gets the org packages, by exports or by file, in both builds', async () => {
+    for (const target of ['browser', 'bun'] as const) {
+      const { ok, logs, text } = await build(join(ORG, '@plugtest', 'user', 'entry.ts'), target)
+      expect(logs).toBe('')
+      expect(ok).toBe(true)
+      for (const marker of ['ORG_CORE', 'ORG_SUB', 'ORG_PLAIN', 'ORG_DEEP', 'ORG_QUERIES', 'ORG_TIER']) expect(text).toContain(marker)
+    }
+  })
+
+  test.skipIf(already)("the shell's own code keeps its vendored @miso/dto-core", async () => {
+    const entry = fixture(`import { TIER_ORDER } from '@miso/dto-core/tier'\nconsole.log(TIER_ORDER)\n`)
+    const { ok, text } = await build(entry, 'bun')
+    expect(ok).toBe(true)
+    expect(text).not.toContain('ORG_TIER')
+    expect(text).toContain('TIER_ORDER')
+  })
+
+  test.skipIf(already)('a subpath the org package does not export fails the build by name', async () => {
+    const { ok, logs } = await build(join(ORG, '@plugtest', 'user', 'missing.ts'), 'bun')
+    expect(ok).toBe(false)
+    expect(logs).toContain('does not export ./nope')
+  })
+
+  test('resolveOrgPackage refuses a target outside the package', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'org-pkg-'))
+    dirs.push(dir)
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@a/b', exports: { './x': '../../etc/passwd' } }))
+    expect(() => resolveOrgPackage('@a/b/x', dir)).toThrow('outside the org package')
+  })
 })

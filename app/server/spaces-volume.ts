@@ -38,7 +38,7 @@ export function initRepo(dir: string): void {
 
 /**
  * Keeps every node_modules out of the history (server/space-packages.ts installs into the spaces'
- * .miso/node_modules), also in a volume whose .gitignore lost the line. Returns whether it changed.
+ * .tamari/node_modules), also in a volume whose .gitignore lost the line. Returns whether it changed.
  */
 export function ignoreInstalls(dir: string): boolean {
   const file = join(dir, '.gitignore')

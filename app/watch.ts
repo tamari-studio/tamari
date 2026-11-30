@@ -31,7 +31,7 @@ export function rebuildOnChange({ build, restart, log = console.log, delayMs = 2
       building = true
       do {
         again = false
-        log(`miso: ${file} changed, rebuilding…`)
+        log(`tamari: ${file} changed, rebuilding…`)
         if (await build()) await restart()
       } while (again)
       building = false

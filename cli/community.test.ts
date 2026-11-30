@@ -1,17 +1,18 @@
 // community/ (community/README.md): the spaces other teams can try, working ones and blueprints,
-// and `miso template add <name> --community`.
+// and `tamari template add <name> --community`.
 //
 // The spaces came out of one company's own workspace, so the first job of this file is to keep
 // that company, its secrets and its data out: it fails on a `.env` file, a key-like string, or the
 // company's name anywhere in `community/`. The rest checks each space's shape, that it installs,
 // that it type-checks against this shell (the test that decides whether a space may be shared at
 // all), and that the working ones pass their own tests. `bun test` does not look inside dot
-// folders such as `.miso`, so the tests of a space run here in a child process: a space's
+// folders such as `.tamari`, so the tests of a space run here in a child process: a space's
 // `mock.module` must not leak into the other test files.
 import { describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
+import { spaceDirName as sd } from '../app/lib/space-dir'
 import { COMMUNITY, findTarget, listTemplates, main, type Target } from './template'
 
 const ROOT = join(import.meta.dir, '..')
@@ -22,11 +23,13 @@ const names = readdirSync(COMMUNITY, { withFileTypes: true })
   .map(entry => entry.name)
   .sort()
 const spaceDir = (name: string) => join(COMMUNITY, name)
+/** The space's code folder: `.tamari`, or `.miso` while the folders still have the old name. */
+const codeDir = (name: string) => join(spaceDir(name), sd(spaceDir(name)))
 /** A blueprint is an empty draft with a spec; anything else is a working space. */
 const isBlueprint = (name: string) => existsSync(join(spaceDir(name), 'SPACE.md'))
-/** Packages of its own: it type-checks and tests only after `bun install` in its .miso folder. */
-const hasPackages = (name: string) => existsSync(join(spaceDir(name), '.miso', 'package.json'))
-const installed = (name: string) => !hasPackages(name) || existsSync(join(spaceDir(name), '.miso', 'node_modules'))
+/** Packages of its own: it type-checks and tests only after `bun install` in its .tamari folder. */
+const hasPackages = (name: string) => existsSync(join(codeDir(name), 'package.json'))
+const installed = (name: string) => !hasPackages(name) || existsSync(join(codeDir(name), 'node_modules'))
 
 function walk(dir: string, rel = ''): string[] {
   return readdirSync(join(dir, rel)).flatMap(name => {
@@ -83,12 +86,12 @@ describe('what must never be in community/', () => {
   })
 
   test('code imports only what this shell has', () => {
-    // The company's own database layer (@miso/dto-core/queries and the like) and its campaign
+    // The company's own database layer (@tamari/dto-core/queries and the like) and its campaign
     // package are not in this repo: a space that needs them cannot be installed here.
-    const ALLOWED = new Set(['@miso/caller', '@miso/store', '@miso/dto-core/session', '@miso/dto-core/tier'])
+    const ALLOWED = new Set(['@tamari/caller', '@tamari/store', '@tamari/dto-core/session', '@tamari/dto-core/tier', '@miso/caller', '@miso/store', '@miso/dto-core/session', '@miso/dto-core/tier'])
     const bad = textFiles
       .filter(file => /\.tsx?$/.test(file))
-      .flatMap(file => [...readFileSync(join(COMMUNITY, file), 'utf8').matchAll(/from\s+['"](@miso\/[^'"]+)['"]/g)].map(m => ({ file, from: m[1]! })))
+      .flatMap(file => [...readFileSync(join(COMMUNITY, file), 'utf8').matchAll(/from\s+['"](@(?:tamari|miso)\/[^'"]+)['"]/g)].map(m => ({ file, from: m[1]! })))
       .filter(({ from }) => !ALLOWED.has(from))
     expect(bad).toEqual([])
   })
@@ -109,7 +112,7 @@ describe('the community spaces', () => {
 
   test('each has a .workspace.json with a name and nothing else', () => {
     for (const name of names) {
-      expect(JSON.parse(readFileSync(join(spaceDir(name), '.miso', '.workspace.json'), 'utf8'))).toEqual({ name: expect.any(String) })
+      expect(JSON.parse(readFileSync(join(codeDir(name), '.workspace.json'), 'utf8'))).toEqual({ name: expect.any(String) })
     }
   })
 
@@ -120,10 +123,10 @@ describe('the community spaces', () => {
 
   test('a blueprint is one page that uses the kit, and a spec with the parts an agent needs', () => {
     for (const name of names.filter(isBlueprint)) {
-      const views = readdirSync(join(spaceDir(name), '.miso', 'views'))
+      const views = readdirSync(join(codeDir(name), 'views'))
       expect(views).toEqual([`${name}.tsx`])
-      expect(readFileSync(join(spaceDir(name), '.miso', 'views', views[0]!), 'utf8')).toContain('<Empty')
-      expect(existsSync(join(spaceDir(name), '.miso', 'ui', 'kit.tsx'))).toBe(true)
+      expect(readFileSync(join(codeDir(name), 'views', views[0]!), 'utf8')).toContain('<Empty')
+      expect(existsSync(join(codeDir(name), 'ui', 'kit.tsx'))).toBe(true)
       const spec = readFileSync(join(spaceDir(name), 'SPACE.md'), 'utf8')
       for (const heading of ['## Who uses it', '## Views', '## Widgets', '## Data', '## Server functions', '## Connectors', '## Acceptance checks', '## Out of scope']) {
         expect({ name, heading, has: spec.includes(heading) }).toEqual({ name, heading, has: true })
@@ -135,7 +138,7 @@ describe('the community spaces', () => {
 
   test('a working space has a page, and tests of its own', () => {
     for (const name of names.filter(name => !isBlueprint(name))) {
-      const files = walk(join(spaceDir(name), '.miso'))
+      const files = walk(codeDir(name))
       expect(files.some(f => /^views\/[^_][^/]*\.tsx$/.test(f))).toBe(true)
       expect(files.filter(f => f.endsWith('.test.ts')).length).toBeGreaterThanOrEqual(3)
     }
@@ -154,24 +157,24 @@ describe('the community spaces', () => {
 
 /** A new clone: one space, spaces.json with its comment. */
 function clone(): Target {
-  const root = mkdtempSync(join(tmpdir(), 'miso-community-'))
-  mkdirSync(join(root, 'workspaces', 'miso', '.miso', 'views'), { recursive: true })
-  writeFileSync(join(root, 'workspaces', 'miso', '.miso', 'views', 'home.tsx'), 'export default function Home() { return null }\n')
-  writeFileSync(join(root, 'spaces.json'), `${JSON.stringify({ $comment: COMMENT, spaces: [{ folder: 'miso', id: 'miso', slug: 'miso' }] }, null, 2)}\n`)
+  const root = mkdtempSync(join(tmpdir(), 'tamari-community-'))
+  mkdirSync(join(root, 'workspaces', 'tamari', '.tamari', 'views'), { recursive: true })
+  writeFileSync(join(root, 'workspaces', 'tamari', '.tamari', 'views', 'home.tsx'), 'export default function Home() { return null }\n')
+  writeFileSync(join(root, 'spaces.json'), `${JSON.stringify({ $comment: COMMENT, spaces: [{ folder: 'tamari', id: 'miso', slug: 'tamari' }] }, null, 2)}\n`)
   return findTarget(root)
 }
 
-describe('miso template add --community', () => {
+describe('tamari template add --community', () => {
   test('every space installs, without template.json, and is listed in spaces.json', () => {
     const target = clone()
     const lines: string[] = []
     for (const name of names) main(['add', name, '--community'], target.root, line => lines.push(line))
     const json = JSON.parse(readFileSync(target.file, 'utf8')) as { $comment: string; spaces: { folder: string; id: string; slug: string }[] }
     expect(json.$comment).toBe(COMMENT)
-    expect(json.spaces.map(s => s.folder)).toEqual(['miso', ...names])
+    expect(json.spaces.map(s => s.folder)).toEqual(['tamari', ...names])
     for (const name of names) {
       const dest = join(target.spacesDir, name)
-      expect(existsSync(join(dest, '.miso', '.workspace.json'))).toBe(true)
+      expect(existsSync(join(dest, sd(dest), '.workspace.json'))).toBe(true)
       expect(existsSync(join(dest, 'template.json'))).toBe(false)
       expect(existsSync(join(dest, 'SPACE.md'))).toBe(isBlueprint(name))
     }
@@ -206,7 +209,7 @@ describe('they work in this shell', () => {
   test('the spaces that need nothing but the shell type-check', () => {
     const tsc = (...args: string[]) => Bun.spawnSync([process.execPath, 'x', 'tsc', '--noEmit', '-p', 'community', ...args], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' })
     const listed = tsc('--listFilesOnly').stdout.toString()
-    for (const name of names.filter(name => !hasPackages(name))) expect(listed).toContain(`/community/${name}/.miso/views/`)
+    for (const name of names.filter(name => !hasPackages(name))) expect(listed).toContain(`/community/${name}/${sd(spaceDir(name))}/views/`)
     const run = tsc()
     expect(run.stdout.toString() + run.stderr.toString()).toBe('')
     expect(run.exitCode).toBe(0)
@@ -214,7 +217,7 @@ describe('they work in this shell', () => {
 
   const withPackages = names.filter(hasPackages)
   const ready = withPackages.every(installed)
-  test.skipIf(!ready)('the spaces with packages of their own type-check (after bun install in their .miso)', () => {
+  test.skipIf(!ready)('the spaces with packages of their own type-check (after bun install in their .tamari)', () => {
     const run = Bun.spawnSync([process.execPath, 'x', 'tsc', '--noEmit', '-p', 'community/tsconfig.deps.json'], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' })
     expect(run.stdout.toString() + run.stderr.toString()).toBe('')
     expect(run.exitCode).toBe(0)
@@ -222,9 +225,9 @@ describe('they work in this shell', () => {
 
   for (const name of names.filter(name => !isBlueprint(name))) {
     test.skipIf(!installed(name))(`${name}: its own tests pass`, () => {
-      const files = walk(join(spaceDir(name), '.miso'))
+      const files = walk(codeDir(name))
         .filter(f => f.endsWith('.test.ts'))
-        .map(f => `./${relative(ROOT, join(spaceDir(name), '.miso', f))}`)
+        .map(f => `./${relative(ROOT, join(codeDir(name), f))}`)
       const run = Bun.spawnSync([process.execPath, 'test', ...files], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' })
       expect({ name, exit: run.exitCode, out: run.exitCode === 0 ? '' : run.stdout.toString() + run.stderr.toString() }).toEqual({ name, exit: 0, out: '' })
     }, 120_000)

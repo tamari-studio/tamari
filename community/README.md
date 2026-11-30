@@ -1,8 +1,7 @@
 # Community spaces
 
 Spaces that grew inside real teams, cleaned of everything that belonged to one company. Nothing
-here is in Tamari until you add it. The `miso` command, the `.miso/` folders and the `@miso/*`
-packages keep their old name.
+here is in Tamari until you add it.
 
 There are two kinds:
 
@@ -16,18 +15,18 @@ There are two kinds:
 In a clone of this repo:
 
 ```sh
-bun cli/miso.ts template list --community
-bun cli/miso.ts template add email-checker --community
+bun cli/tamari.ts template list --community
+bun cli/tamari.ts template add email-checker --community
 ```
 
-In an org repo (`docs/org-repos.md`), with the `miso` command:
+In an org repo (`docs/org-repos.md`), with the `tamari` command:
 
 ```sh
-miso template add email-checker --community
+tamari template add email-checker --community
 ```
 
 It copies `community/<name>/` next to your other spaces (`workspaces/<name>/` in a clone,
-`.miso/spaces/<name>/` in an org repo) and lists it in `spaces.json`. It never overwrites and it
+`.tamari/spaces/<name>/` in an org repo) and lists it in `spaces.json`. It never overwrites and it
 does not touch a database. `--as <folder>` picks another folder name. After that, follow
 [`template/README.md`](../template/README.md) ("Add one", the steps after the command): the space is
 yours to change.
@@ -43,7 +42,7 @@ yours to change.
   `views/_channel.ts`.
 
 `pr-writer` and `newsletter` have packages of their own. Tamari installs them when it builds the
-space; to run their tests, run `bun install` in their `.miso/` folder first.
+space; to run their tests, run `bun install` in their `.tamari/` folder first.
 
 ## Blueprints: your agent builds them
 
@@ -68,7 +67,12 @@ ones.
 
 ## Add a space here
 
-1. Make `community/<name>/` with `template.json` (`title`, `space`, `job`) and a `.miso/` folder
+1. Make `community/<name>/` with `template.json` (`title`, `space`, `job`) and a `.tamari/` folder
    like [`template/spaces/<type>/`](../template/README.md). A blueprint also has a `SPACE.md`.
 2. Add one line to the right list above. The test checks that every space has one.
 3. A named setting goes on the **Connectors** page with no value; never put a value in a file.
+
+## Licence
+
+The spaces in this folder are under the MIT licence ([LICENSE](LICENSE)), not the AGPL that covers the Tamari
+shell. Copy and change them freely.

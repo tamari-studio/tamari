@@ -42,12 +42,33 @@ export type CatalogSpace = {
   // space had them then pass the draft guard (build/draft-guard.ts).
   baseCommit?: string
   sameModules?: string[]
+  // The space's own guided tour, from its `.tamari/tour.json` (lib/catalog.ts readSpaceTour). It opens
+  // the first time someone opens the space, and from the ? in its header.
+  tour?: SpaceTourStep[]
 }
+
+// One card of a space's tour. `view`: a view of this space (its file name without .tsx) or
+// `widgets`; the card points at that tab, opening it if it is closed. Without one it sits in the middle.
+export type SpaceTourStep = { view?: string; title: string; text: string }
 
 export type Catalog = {
   spaces: CatalogSpace[]
   applets: CatalogApplet[]
 }
+
+// A space's public and cron functions, found by the build (app/build/space-functions.ts). Never a
+// draft's: those don't run (docs/spaces.md, "Public functions" and "Cron functions").
+export type PublicFunction = { folder: string; spaceId: string; moduleKey: string; name: string }
+export type CronJob = {
+  folder: string
+  spaceId: string
+  // The `*.cron.ts` file under .tamari/, without the suffix: `lib/campaign-tick`.
+  moduleKey: string
+  schedule: string
+  // What Vercel's cron calls: /api/cron/<folder>/<moduleKey>.
+  path: string
+}
+export type SpaceFunctions = { public: PublicFunction[]; cron: CronJob[] }
 
 // Build output: where each applet's compiled module and the shared CSS live.
 export type BuildManifest = {
@@ -113,7 +134,11 @@ export type Workspace = {
   layouts: SpaceLayout[]
 }
 
-export type ConnectorKind = 'supabase' | 'airtable' | 'google-drive' | 'gmail' | 'tito' | 'custom'
+export type ConnectorKind = 'supabase' | 'airtable' | 'airtable-oauth' | 'google-calendar' | 'google-drive' | 'gmail' | 'tito' | 'custom'
+
+// Who a connector reaches (migration 20261130000100_connector_scope): every member's spaces, or
+// only the spaces of the member who connected it.
+export type ConnectorScope = 'shared' | 'personal'
 
 export type ConnectorConfig = {
   url?: string
@@ -126,7 +151,11 @@ export type Connector = {
   kind: ConnectorKind
   name: string
   config: ConnectorConfig
+  scope: ConnectorScope
   disabledSpaceIds: string[]
+  // A personal connector's owner lets these spaces use it without them, from cron and server
+  // functions (20261201000000_connector_grants). Always empty for a shared one.
+  grantedSpaceIds: string[]
   // Env keys that have a value stored. Values never leave the server.
   setKeys: string[]
   createdAt: string
@@ -146,6 +175,8 @@ export type ConnectorPatch = {
   config?: ConnectorConfig
   secrets?: Record<string, string>
   disabledSpaceIds?: string[]
+  // Personal connectors only, by their owner.
+  grantedSpaceIds?: string[]
 }
 
 // The data map (app/build/data-map.ts): one space's code names one source.
@@ -259,10 +290,12 @@ export type ClientConfig = {
   supabasePublishableKey: string
   commit: string | null
   builtAt: string
+  // The install's name (APP_NAME, lib/brand.ts). Absent from a build older than this field.
+  appName?: string
 }
 
 // Feedback from the rail's Feedback button (miso.feedback, migration 0065 in the
-// miso repo). Anyone signed in sends it and reads back their own; owners and
+// Tamari repo). Anyone signed in sends it and reads back their own; owners and
 // admins read all of it and tick issues completed (the health space's feedback view).
 export const FEEDBACK_PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const
 export type FeedbackPriority = (typeof FEEDBACK_PRIORITIES)[number]
@@ -293,6 +326,17 @@ export type FeedbackItem = {
 // The Proposals page (server/proposal-routes.ts): a member's change to a space, or their draft space
 // to publish, waiting for an admin or owner. Admins and owners get every one; a member their own.
 export type ProposalStatus = 'open' | 'approved' | 'rejected' | 'withdrawn' | 'out_of_date'
+// Why an admin turned a proposal down, as a code next to their own words (miso.space_proposals.reason_code).
+export const REASON_CODES = ['duplicate', 'not_needed', 'wrong_data', 'access', 'quality', 'other'] as const
+export type ReasonCode = (typeof REASON_CODES)[number]
+export const REASON_CODE_LABEL: Record<ReasonCode, string> = {
+  duplicate: 'We have this already',
+  not_needed: 'Not needed',
+  wrong_data: 'Wrong data',
+  access: 'Shows too much',
+  quality: 'Not good enough yet',
+  other: 'Something else'
+}
 export type Proposal = {
   id: string
   kind: 'change' | 'publish'
@@ -306,6 +350,11 @@ export type Proposal = {
   mine: boolean
   status: ProposalStatus
   reason: string | null
+  reasonCode: ReasonCode | null
+  // Who made it, as the sender said: a person, or an agent working for them. A label only.
+  origin: 'person' | 'agent'
+  // An agent's proposal: the lines of evidence it rests on.
+  evidence: string[] | null
   createdAt: string
   decidedAt: string | null
 }

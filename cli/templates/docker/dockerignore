@@ -6,10 +6,10 @@
 .env.*
 **/.env
 **/.env.*
-.miso/shell
-.miso/shell.next
-.miso/shell.prev
-.miso/vercel
+.tamari/shell
+.tamari/shell.next
+.tamari/shell.prev
+.tamari/vercel
 **/node_modules
 **/.DS_Store
 **/.shots

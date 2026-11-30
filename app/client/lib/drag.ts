@@ -1,7 +1,7 @@
 // Dragging tabs and widgets between spaces.
 import type { DragEvent } from 'react'
 
-export const DRAG_TYPE = 'application/x-miso-item'
+export const DRAG_TYPE = 'application/x-tamari-item'
 
 export type DragItem =
   | { type: 'tab'; tabId: string; ref: string; fromSpaceId: string }

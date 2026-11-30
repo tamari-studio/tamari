@@ -13,7 +13,9 @@ import { randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { APP_NAME } from '../lib/brand'
-import { FileRefusal, readSpacesFile, SPACES_DIR, type SpaceEntry } from './space-files'
+import { SPACE_DIR, SPACE_DIR_NAMES } from '../lib/legacy'
+import { splitSpacePath } from '../lib/space-dir'
+import { FileRefusal, readSpacesFile, spaceDirIn, SPACES_DIR, type SpaceEntry } from './space-files'
 import { PART, spacesGit } from './spaces-volume'
 
 export type CopyEntry = SpaceEntry & { draftOf: string; baseCommit: string }
@@ -27,9 +29,20 @@ export function findCopy(liveFolder: string, userId: string, dir = SPACES_DIR): 
 
 export const head = (dir = SPACES_DIR): string => spacesGit(dir, 'rev-parse', 'HEAD').trim()
 
-/** A space's own files in the last commit, relative to the volume (`<folder>/.miso/...`). */
+/**
+ * A space's own files in the last commit, relative to the volume (`<folder>/.tamari/...`, or
+ * `<folder>/.miso/...` for a space made before the rename).
+ */
 export function committedFiles(folder: string, dir = SPACES_DIR, commit = 'HEAD'): string[] {
-  return spacesGit(dir, 'ls-tree', '-r', '--name-only', commit, '--', `${folder}/.miso/`).split('\n').filter(Boolean)
+  return spacesGit(dir, 'ls-tree', '-r', '--name-only', commit, '--', ...SPACE_DIR_NAMES.map(name => `${folder}/${name}/`)).split('\n').filter(Boolean)
+}
+
+/** The code folder's name a space has in a commit: `.tamari`, else `.miso`, else `.tamari` (where a new space goes). */
+function dirAt(dir: string, commit: string, folder: string): string {
+  for (const name of SPACE_DIR_NAMES) {
+    if (Bun.spawnSync(['git', 'cat-file', '-e', `${commit}:${folder}/${name}`], { cwd: dir, stderr: 'pipe' }).success) return name
+  }
+  return SPACE_DIR
 }
 
 // A part starting with a dot (.workspace.json): the member can't write those (checkPath), so they
@@ -49,7 +62,7 @@ export function planCopy(live: SpaceEntry, dir = SPACES_DIR): { folder: string; 
 export function copyFiles(live: SpaceEntry, copyFolder: string, dir = SPACES_DIR): string[] {
   const prefix = `${live.folder}/`
   // .workspace.json even when the live space never committed one: writeCopy always writes it.
-  return [...new Set([...committedFiles(live.folder, dir).map(path => copyFolder + '/' + path.slice(prefix.length)), `${copyFolder}/.miso/.workspace.json`, 'spaces.json'])]
+  return [...new Set([...committedFiles(live.folder, dir).map(path => copyFolder + '/' + path.slice(prefix.length)), `${copyFolder}/${dirAt(dir, 'HEAD', live.folder)}/.workspace.json`, 'spaces.json'])]
 }
 
 /**
@@ -58,7 +71,9 @@ export function copyFiles(live: SpaceEntry, copyFolder: string, dir = SPACES_DIR
  * (they never reach the history, and git can't add a path that was never there).
  */
 export function copyChangeFiles(live: SpaceEntry, copyFolder: string, change: { write: { path: string }[]; delete: string[] }, fresh: boolean, dir = SPACES_DIR): string[] {
-  const at = (rel: string) => `${copyFolder}/.miso/${rel}`
+  // A fresh copy gets its live space's folder name; an existing one has its own.
+  const name = fresh ? dirAt(dir, 'HEAD', live.folder) : spaceDirIn(dir, copyFolder)
+  const at = (rel: string) => `${copyFolder}/${name}/${rel}`
   const files = [...change.write.map(f => at(f.path)), ...change.delete.map(at)]
   if (!fresh) return files
   const gone = new Set(change.delete.map(at))
@@ -66,7 +81,7 @@ export function copyChangeFiles(live: SpaceEntry, copyFolder: string, change: { 
 }
 
 /**
- * The copy: the live space's committed .miso/ files, its name marked as a draft, and its spaces.json
+ * The copy: the live space's committed .tamari/ (or .miso/) files, its name marked as a draft, and its spaces.json
  * entry. Refused while the live folder has changes that were never committed: the copy must be what
  * `baseCommit` holds, or approving it would quietly bring those changes in.
  */
@@ -80,7 +95,7 @@ export function writeCopy(live: SpaceEntry, copy: { folder: string; id: string; 
     mkdirSync(dirname(to), { recursive: true })
     copyFileSync(join(dir, path), to)
   }
-  const ws = join(dir, copy.folder, '.miso', '.workspace.json')
+  const ws = join(dir, copy.folder, dirAt(dir, baseCommit, live.folder), '.workspace.json')
   const meta = existsSync(ws) ? (JSON.parse(readFileSync(ws, 'utf8')) as { name?: string }) : {}
   mkdirSync(dirname(ws), { recursive: true })
   writeFileSync(ws, `${JSON.stringify({ ...meta, name: `${meta.name ?? live.slug} (your draft)` }, null, 2)}\n`)
@@ -108,7 +123,7 @@ export class OutOfDate extends Error {}
  */
 export function checkApprovable(copy: CopyEntry, reviewed: string, dir = SPACES_DIR): void {
   if (changedSince(reviewed, copy.folder, dir) || spacesGit(dir, 'status', '--porcelain', '--', `${copy.folder}/`).trim()) throw new FileRefusal(DRAFT_CHANGED)
-  if (changedSince(copy.baseCommit, `${copy.draftOf}/.miso`, dir)) throw new OutOfDate('The space changed after this draft was made, so the proposal is out of date.')
+  if (SPACE_DIR_NAMES.some(name => changedSince(copy.baseCommit, `${copy.draftOf}/${name}`, dir))) throw new OutOfDate('The space changed after this draft was made, so the proposal is out of date.')
 }
 
 /** What approving a change writes and deletes, relative to the volume. */
@@ -125,18 +140,20 @@ export function approveFiles(copy: CopyEntry, dir = SPACES_DIR): string[] {
  * live space has them.
  */
 export function applyApproval(copy: CopyEntry, dir = SPACES_DIR): void {
-  const liveMiso = `${copy.draftOf}/.miso/`
-  const draftMiso = `${copy.folder}/.miso/`
-  const draft = committedFiles(copy.folder, dir).map(p => p.slice(draftMiso.length)).filter(memberFile)
+  // Each side keeps its own folder name; the files travel by their path inside it.
+  const liveDir = spaceDirIn(dir, copy.draftOf)
+  const draftDir = spaceDirIn(dir, copy.folder)
+  const inside = (folder: string) => (path: string) => splitSpacePath(path.slice(folder.length + 1))?.rel
+  const draft = committedFiles(copy.folder, dir).map(inside(copy.folder)).filter((rel): rel is string => rel !== undefined && memberFile(rel))
   const keep = new Set(draft)
   for (const rel of draft) {
-    const to = join(dir, liveMiso, rel)
+    const to = join(dir, copy.draftOf, liveDir, rel)
     mkdirSync(dirname(to), { recursive: true })
-    copyFileSync(join(dir, draftMiso, rel), to)
+    copyFileSync(join(dir, copy.folder, draftDir, rel), to)
   }
   for (const path of committedFiles(copy.draftOf, dir)) {
-    const rel = path.slice(liveMiso.length)
-    if (memberFile(rel) && !keep.has(rel)) rmSync(join(dir, path), { force: true })
+    const rel = inside(copy.draftOf)(path)
+    if (rel !== undefined && memberFile(rel) && !keep.has(rel)) rmSync(join(dir, path), { force: true })
   }
   removeEntry(copy.folder, dir)
 }
@@ -170,9 +187,9 @@ const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 export function proposalDiff(p: { draftFolder: string; liveFolder: string | null; baseCommit: string | null; reviewedCommit: string }, dir = SPACES_DIR): { diff: string; cut: boolean } {
   for (const c of [p.baseCommit, p.reviewedCommit]) if (c !== null && !/^[0-9a-f]{40}$/.test(c)) throw new FileRefusal('That proposal names a commit that is not one.')
   for (const f of [p.draftFolder, p.liveFolder]) if (f !== null && !PART.test(f)) throw new FileRefusal('That proposal names a folder that is not one.')
-  const from = p.liveFolder && p.baseCommit ? `${p.baseCommit}:${p.liveFolder}/.miso` : EMPTY_TREE
+  const from = p.liveFolder && p.baseCommit ? `${p.baseCommit}:${p.liveFolder}/${dirAt(dir, p.baseCommit, p.liveFolder)}` : EMPTY_TREE
   // Without .workspace.json: the copy's name says "(your draft)", and approving never copies it.
-  const r = Bun.spawnSync(['git', 'diff', '--no-color', '--no-ext-diff', '--text', '--find-renames', from, `${p.reviewedCommit}:${p.draftFolder}/.miso`, '--', '.', ':(exclude).workspace.json'], { cwd: dir, stderr: 'pipe' })
+  const r = Bun.spawnSync(['git', 'diff', '--no-color', '--no-ext-diff', '--text', '--find-renames', from, `${p.reviewedCommit}:${p.draftFolder}/${dirAt(dir, p.reviewedCommit, p.draftFolder)}`, '--', '.', ':(exclude).workspace.json'], { cwd: dir, stderr: 'pipe' })
   if (!r.success) throw new FileRefusal("The proposal's files are no longer in the spaces' history.")
   const text = r.stdout.toString()
   return text.length > DIFF_MAX_CHARS ? { diff: text.slice(0, DIFF_MAX_CHARS), cut: true } : { diff: text, cut: false }

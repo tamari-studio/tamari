@@ -1,19 +1,23 @@
-// Installing a shell tag into an org's .miso/: clone it next to the running one,
+// Installing a shell tag into an org's .tamari/ (or .miso/, in a repo from before the rename): clone it next to the running one,
 // point it at the org's spaces and .env, build, then swap it in and keep the
 // previous one for rollback.
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import type { OrgConfig } from './org'
+import { tamariEnv } from '../app/lib/legacy'
+import { orgHome, type OrgConfig } from './org'
 
-export const dirs = (root: string) => ({
-  misoDir: join(root, '.miso'),
-  shell: join(root, '.miso', 'shell'),
-  next: join(root, '.miso', 'shell.next'),
-  prev: join(root, '.miso', 'shell.prev'),
-  spaces: join(root, '.miso', 'spaces'),
-  vercel: join(root, '.miso', 'vercel')
-})
+export const dirs = (root: string) => {
+  const home = join(root, orgHome(root).dir)
+  return {
+    tamariDir: home,
+    shell: join(home, 'shell'),
+    next: join(home, 'shell.next'),
+    prev: join(home, 'shell.prev'),
+    spaces: join(home, 'spaces'),
+    vercel: join(home, 'vercel')
+  }
+}
 
 /** A GitHub `owner/name` or a local path (tests, a checkout) as a git URL. */
 export function repoUrl(repo: string): string {
@@ -29,10 +33,10 @@ function run(cmd: string[], cwd?: string): string {
 /**
  * `git -c` arguments that let git read a private GitHub repo over https with a token, for
  * https://github.com/ only. The shell repo (tamari-studio/tamari) is private: CI has no git
- * credentials of its own, so it sets MISO_SHELL_TOKEN (a read-only token, see docs/org-repos.md).
+ * credentials of its own, so it sets TAMARI_SHELL_TOKEN (MISO_SHELL_TOKEN works too; a read-only token, see docs/org-repos.md).
  * Nothing when there is no token, so a Mac with a credential helper works as before.
  */
-export function gitAuthArgs(token: string | undefined = process.env.MISO_SHELL_TOKEN): string[] {
+export function gitAuthArgs(token: string | undefined = tamariEnv('SHELL_TOKEN')): string[] {
   if (!token) return []
   const basic = Buffer.from(`x-access-token:${token}`).toString('base64')
   return ['-c', `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`]
@@ -44,8 +48,8 @@ function git(args: string[], repo?: string): string {
   if (r.success) return r.stdout.toString()
   const detail = r.stderr.toString().trim() || r.stdout.toString().trim()
   const hint =
-    repo && !process.env.MISO_SHELL_TOKEN && /could not read Username|Authentication failed|not found|terminal prompts disabled/i.test(detail)
-      ? '\nIf the shell repo is private, set MISO_SHELL_TOKEN to a token with read access to it (docs/org-repos.md, "Running on Vercel").'
+    repo && !tamariEnv('SHELL_TOKEN') && /could not read Username|Authentication failed|not found|terminal prompts disabled/i.test(detail)
+      ? '\nIf the shell repo is private, set TAMARI_SHELL_TOKEN to a token with read access to it (docs/org-repos.md, "Running on Vercel").'
       : ''
   throw new Error(`git ${args.join(' ')} failed:\n${detail}${hint}`)
 }
@@ -78,18 +82,18 @@ export function installedVersion(shell: string): string | null {
   return r.success ? r.stdout.toString().trim() : 'unknown'
 }
 
-/** Starts .miso/spaces from the shell's own spaces when the org has none yet. */
+/** Starts the org's spaces folder (.tamari/spaces) from the shell's own spaces when the org has none yet. */
 export function seedSpaces(shellDir: string, spacesDir: string, log: (l: string) => void): void {
   if (existsSync(join(spacesDir, 'spaces.json'))) return
-  log('no .miso/spaces yet: starting from the shell’s own spaces')
+  log('no spaces folder yet: starting from the shell’s own spaces')
   mkdirSync(spacesDir, { recursive: true })
   cpSync(join(shellDir, 'workspaces'), spacesDir, { recursive: true })
   cpSync(join(shellDir, 'spaces.json'), join(spacesDir, 'spaces.json'))
 }
 
 /**
- * Clones `tag` into .miso/shell.next, links the org's spaces and .env into it,
- * seeds .miso/spaces from the shell when the org has none yet, then installs and
+ * Clones `tag` into <org folder>/shell.next, links the org's spaces and .env into it,
+ * seeds the spaces folder from the shell when the org has none yet, then installs and
  * builds. Throws on any failure, leaving the running shell alone.
  */
 export function prepare(root: string, repo: string, tag: string, log: (l: string) => void): void {
@@ -126,11 +130,22 @@ export function swapBack(root: string): void {
   renameSync(d.prev, d.shell)
 }
 
-export const label = (c: OrgConfig) => `com.miso.${c.name}`
+const launchAgents = (home: string) => join(home, 'Library', 'LaunchAgents')
+
+/**
+ * The LaunchAgent label: `com.tamari.<name>`, or the old `com.miso.<name>` when that agent is
+ * already installed here, so an update restarts the running service instead of starting a second
+ * one on the same port.
+ */
+export const label = (c: OrgConfig, home = homedir()) =>
+  existsSync(join(launchAgents(home), `com.miso.${c.name}.plist`)) && !existsSync(join(launchAgents(home), `com.tamari.${c.name}.plist`)) ? `com.miso.${c.name}` : `com.tamari.${c.name}`
+
+/** The service's log file; `miso-<name>.log` for an agent installed before the rename. */
+export const logFile = (c: OrgConfig, home = homedir()) => join(home, 'Library', 'Logs', `${label(c, home).startsWith('com.miso.') ? 'miso' : 'tamari'}-${c.name}.log`)
 
 export function plist(c: OrgConfig, root: string, bun: string): string {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  const log = join(homedir(), 'Library', 'Logs', `miso-${c.name}.log`)
+  const log = logFile(c)
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -144,7 +159,7 @@ export function plist(c: OrgConfig, root: string, bun: string): string {
     <string>--no-build</string>
   </array>
   <key>WorkingDirectory</key>
-  <string>${esc(join(root, '.miso', 'shell'))}</string>
+  <string>${esc(join(root, orgHome(root).dir, 'shell'))}</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -169,7 +184,7 @@ export function plist(c: OrgConfig, root: string, bun: string): string {
 
 /** Writes the LaunchAgent and (re)starts it. */
 export function restartService(c: OrgConfig, root: string): void {
-  const file = join(homedir(), 'Library', 'LaunchAgents', `${label(c)}.plist`)
+  const file = join(launchAgents(homedir()), `${label(c)}.plist`)
   writeFileSync(file, plist(c, root, process.execPath))
   const domain = `gui/${process.getuid!()}`
   Bun.spawnSync(['launchctl', 'bootout', `${domain}/${label(c)}`], { stdout: 'ignore', stderr: 'ignore' })
@@ -195,22 +210,39 @@ export async function healthy(port: number, seconds = 45, fetcher: typeof fetch 
 }
 
 export const SHIM = `#!/bin/sh
-# miso: runs the shell installed in the nearest org repo (.miso/miso.yaml here or above).
+# tamari: runs the shell installed in the nearest org repo (.tamari/tamari.yaml here or above;
+# .miso/miso.yaml in a repo from before the rename). Older shells have cli/miso.ts, newer cli/tamari.ts.
 d=$PWD
 while [ "$d" != / ]; do
-  [ -f "$d/.miso/miso.yaml" ] && exec bun "$d/.miso/shell/cli/miso.ts" "$@"
+  for h in .tamari .miso; do
+    if [ -f "$d/$h/tamari.yaml" ] || [ -f "$d/$h/miso.yaml" ]; then
+      for f in tamari miso; do
+        [ -f "$d/$h/shell/cli/$f.ts" ] && exec bun "$d/$h/shell/cli/$f.ts" "$@"
+      done
+      echo "tamari: no installed shell in $d/$h/shell (run the install first)" >&2
+      exit 1
+    fi
+  done
   d=$(dirname "$d")
 done
-echo "miso: no .miso/miso.yaml in $PWD or above" >&2
+echo "tamari: no .tamari/tamari.yaml in $PWD or above" >&2
 exit 1
 `
 
-/** Puts the `miso` command in ~/.local/bin unless something else already has that name there. */
-export function installShim(): string | null {
-  const bin = join(homedir(), '.local', 'bin')
-  const file = join(bin, 'miso')
-  if (existsSync(file)) return null
+/**
+ * Puts the `tamari` command in ~/.local/bin unless something else already has that name there, and
+ * the old `miso` command next to it (the same script), so what people type still works.
+ * Returns the path of the new command when it wrote it.
+ */
+export function installShim(home = homedir()): string | null {
+  const bin = join(home, '.local', 'bin')
   mkdirSync(bin, { recursive: true })
+  const miso = join(bin, 'miso')
+  // An existing `miso` here is the old shim, which only finds a `.miso/` layout. Replace it, but
+  // never a file that is not ours.
+  if (!existsSync(miso) || readFileSync(miso, 'utf8').startsWith('#!/bin/sh\n# miso: runs the shell')) writeFileSync(miso, SHIM, { mode: 0o755 })
+  const file = join(bin, 'tamari')
+  if (existsSync(file)) return null
   writeFileSync(file, SHIM, { mode: 0o755 })
   return file
 }

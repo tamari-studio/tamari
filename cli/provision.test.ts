@@ -6,7 +6,7 @@ const REF = 'abcdefghijklmnopqrst'
 const ENV: Env = { supabaseToken: 'sbp_TOKEN_SUPA', vercelToken: 'vcl_TOKEN_VERCEL' }
 const SECRET_KEY = 'sb_secret_KEY_VALUE'
 const hosted = (over: Partial<Options> = {}): Options =>
-  validate({ target: 'hosted', slug: 'acme', title: 'Acme', ownerEmail: 'Owner@Example.com', domain: 'example.com', baseDomain: 'miso.example.dev', supabaseOrg: 'my-org', ...over })
+  validate({ target: 'hosted', slug: 'acme', title: 'Acme', ownerEmail: 'Owner@Example.com', domain: 'example.com', baseDomain: 'tamari.example.dev', supabaseOrg: 'my-org', ...over })
 
 /** A Supabase account, one project's auth and REST API, and a Vercel account, in memory. */
 function world(opts: { unhealthyChecks?: number; failOnce?: string } = {}) {
@@ -145,7 +145,7 @@ describe('provision --target hosted', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(w.projects).toHaveLength(1)
     expect(w.schemas).toBe('public,graphql_public,miso,app')
-    expect(w.auth).toEqual({ site_url: 'https://acme.miso.example.dev', uri_allow_list: 'https://acme.miso.example.dev/**', mailer_autoconfirm: false })
+    expect(w.auth).toEqual({ site_url: 'https://acme.tamari.example.dev', uri_allow_list: 'https://acme.tamari.example.dev/**', mailer_autoconfirm: false })
     // The two service accounts come before the owner, and the owner before anything is hosted on Vercel.
     expect(w.users.map(u => u.email)).toEqual(['miso-spaces@example.com', 'miso-vault@example.com', 'owner@example.com'])
     expect(w.sql.some(s => s.includes("'owner@example.com', 'owner', 'active'"))).toBe(true)
@@ -155,9 +155,20 @@ describe('provision --target hosted', () => {
     expect(w.ledger.length).toBeGreaterThan(10)
     expect(w.env.map(e => e.key)).toEqual(['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY'])
     expect(w.env[2]).toMatchObject({ value: SECRET_KEY, type: 'sensitive' })
-    expect(w.domains).toEqual(['acme.miso.example.dev'])
+    expect(w.domains).toEqual(['acme.tamari.example.dev'])
     expect(w.out.join('\n')).toContain(`supabase: ${REF}`)
     expect(writes().length).toBeGreaterThan(20)
+  })
+
+  test('finds the Supabase and Vercel projects an earlier shell made under the miso- name, and makes none', async () => {
+    const { w, deps, writes } = world()
+    w.projects.push({ ref: REF, name: 'miso-acme', organization_slug: 'my-org', status: 'ACTIVE_HEALTHY' })
+    w.vercel.push({ id: 'prj_old', name: 'miso-acme' })
+    await provision(hosted(), ENV, deps)
+    expect(w.projects).toHaveLength(1)
+    expect(w.vercel).toHaveLength(1)
+    expect(w.out.join('\n')).toContain('miso-acme is already there')
+    expect(writes().filter(c => /POST api\.supabase\.com\/v1\/projects$|\/v11\/projects$/.test(c))).toEqual([])
   })
 
   test('a second run creates nothing again', async () => {
@@ -176,7 +187,7 @@ describe('provision --target hosted', () => {
     expect(created).toEqual([])
     expect(w.rest.filter(r => !r.startsWith('GET'))).toEqual(['POST /rest/v1/allowed_domains'])
     expect(w.out.join('\n')).toContain('miso-vault@example.com (service) was already set up')
-    expect(w.out.join('\n')).toContain('miso-acme is already there')
+    expect(w.out.join('\n')).toContain('tamari-acme is already there')
     expect(w.out.join('\n')).toContain('was already an account and is owner')
   })
 
@@ -217,14 +228,14 @@ describe('provision --target hosted', () => {
     await provision(hosted({ dryRun: true }), ENV, { fetch: never, log: line => void out.push(line), sleep: async () => {} })
     const text = out.join('\n')
     for (const call of [
-      'POST https://api.supabase.com/v1/projects {"name":"miso-acme","organization_slug":"my-org","db_pass":"[redacted]"',
+      'POST https://api.supabase.com/v1/projects {"name":"tamari-acme","organization_slug":"my-org","db_pass":"[redacted]"',
       `GET https://api.supabase.com/v1/projects/${DRY_REF}/health?services=auth,db,rest`,
       `PATCH https://api.supabase.com/v1/projects/${DRY_REF}/postgrest {"db_schema":"public,graphql_public,miso,app"}`,
-      `PATCH https://api.supabase.com/v1/projects/${DRY_REF}/config/auth {"site_url":"https://acme.miso.example.dev"`,
+      `PATCH https://api.supabase.com/v1/projects/${DRY_REF}/config/auth {"site_url":"https://acme.tamari.example.dev"`,
       `POST https://${DRY_REF}.supabase.co/auth/v1/admin/users {"email":"owner@example.com","email_confirm":true}`,
-      'POST https://api.vercel.com/v11/projects {"name":"miso-acme","framework":null}',
+      'POST https://api.vercel.com/v11/projects {"name":"tamari-acme","framework":null}',
       '{"key":"SUPABASE_SECRET_KEY","value":"[redacted]","type":"sensitive"',
-      'POST https://api.vercel.com/v10/projects/prj_dry-run/domains {"name":"acme.miso.example.dev"}'
+      'POST https://api.vercel.com/v10/projects/prj_dry-run/domains {"name":"acme.tamari.example.dev"}'
     ]) expect(text).toContain(call)
     for (const secret of [ENV.supabaseToken!, ENV.vercelToken!, 'sb_secret_dry-run']) expect(text).not.toContain(secret)
     expect(text).toContain('Nothing was sent')

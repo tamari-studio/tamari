@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from 'bun:test'
 
-import { MISO_VAULT_EMAIL, resetVaultClientForTest, vaultClient } from './supabase'
+import { VAULT_EMAIL, resetVaultClientForTest, vaultClient } from './supabase'
 
 // Restore in place: replacing `process.env` would drop the per-call env proxy
 // (app/server/env.ts) for every test file that runs after this one.
@@ -19,8 +19,8 @@ test('with the secret key and no vault password, the vault account is brokered',
   process.env.SUPABASE_URL = 'https://proj.supabase.test'
   process.env.SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_x'
   process.env.SUPABASE_SECRET_KEY = 'sb_secret_x'
-  delete process.env.MISO_VAULT_EMAIL
-  delete process.env.MISO_VAULT_PASSWORD
+  delete process.env.TAMARI_VAULT_EMAIL
+  delete process.env.TAMARI_VAULT_PASSWORD
 
   const calls: { url: string; auth: string | null; body: string }[] = []
   const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -28,7 +28,7 @@ test('with the secret key and no vault password, the vault account is brokered',
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
     calls.push({ url, auth: headers.get('authorization'), body: String(init?.body ?? '') })
     if (url.includes('/auth/v1/admin/generate_link')) {
-      return json({ id: 'u-vault', email: MISO_VAULT_EMAIL, hashed_token: 'hash-1', verification_type: 'magiclink' })
+      return json({ id: 'u-vault', email: VAULT_EMAIL, hashed_token: 'hash-1', verification_type: 'magiclink' })
     }
     if (url.includes('/auth/v1/verify')) {
       return json({
@@ -37,7 +37,7 @@ test('with the secret key and no vault password, the vault account is brokered',
         expires_in: 3600,
         expires_at: Math.floor(Date.now() / 1000) + 3600,
         token_type: 'bearer',
-        user: { id: 'u-vault', email: MISO_VAULT_EMAIL }
+        user: { id: 'u-vault', email: VAULT_EMAIL }
       })
     }
     if (url.includes('/rest/v1/rpc/connector_secrets')) return json([])
@@ -54,7 +54,7 @@ test('with the secret key and no vault password, the vault account is brokered',
 
   const link = calls.find(c => c.url.includes('/auth/v1/admin/generate_link'))
   expect(link?.auth).toBe('Bearer sb_secret_x')
-  expect(link?.body).toContain(MISO_VAULT_EMAIL)
+  expect(link?.body).toContain(VAULT_EMAIL)
   expect(calls.some(c => c.url.includes('/auth/v1/token?grant_type=password'))).toBe(false)
   expect(calls.find(c => c.url.includes('/rest/v1/rpc/connector_secrets'))?.auth).toBe('Bearer vault-token')
 })

@@ -4,7 +4,7 @@
 //
 //   • no import attributes (`with { type: 'macro' }` runs a module inside the build), and no
 //     specifier with a scheme (`macro:./x.ts` does the same) other than node:;
-//   • relative and absolute imports stay inside the draft's own .miso/ (Bun's file loader copies
+//   • relative and absolute imports stay inside the draft's own .tamari/ (.miso/ in a space from before the rename; Bun's file loader copies
 //     any file it reaches into the bundle the member downloads);
 //   • bare imports only for what the app has installed or the app put in the draft's node_modules
 //     (server/space-packages.ts: its live space's packages, stand-ins for packages it adds), never
@@ -36,7 +36,8 @@ import { builtinModules } from 'node:module'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { BunPlugin } from 'bun'
 import ts from 'typescript'
-import { misoDir } from '../lib/catalog'
+import { tamariDir } from '../lib/catalog'
+import { RUNTIME_MODULES, SPACE_DIR_NAMES } from '../lib/legacy'
 import { packageFileProblems } from './package-guard'
 import type { Catalog } from '../lib/types'
 
@@ -53,9 +54,9 @@ const real = (path: string): string => {
 
 const inside = (dir: string, path: string) => path === dir || path.startsWith(dir + sep)
 
-/** The real path of each draft's .miso/ folder. */
+/** The real path of each draft's .tamari/ (or .miso/) folder. */
 export function draftDirs(root: string, catalog: Catalog): string[] {
-  return catalog.spaces.filter(s => s.draft).map(s => real(misoDir(root, s.folder)))
+  return catalog.spaces.filter(s => s.draft).map(s => real(tamariDir(root, s.folder)))
 }
 
 /** What's wrong with a bare specifier from a draft, or null. `installed`: a package the app has. */
@@ -64,12 +65,12 @@ export function bareProblem(spec: string, installed: (name: string) => boolean):
   if (SCHEME.test(spec)) return `${spec}: an import with a scheme (such as macro:) isn't allowed in a draft.`
   if (spec.split('/').some(part => part === '..' || part === '.')) return `${spec}: a package path can't step out with .. in a draft.`
   const name = spec.match(/^(@[^/]+\/)?[^/]+/)?.[0] ?? spec
-  if (name === 'miso' || name === 'moi' || name.startsWith('@miso/') || BUILTINS.has(name) || installed(name)) return null
-  return `${spec}: no package of that name is installed for this draft. Add it to the draft's .miso/package.json: it is installed once an admin approves the draft.`
+  if (RUNTIME_MODULES.includes(name) || name.startsWith('@tamari/') || name.startsWith('@miso/') || BUILTINS.has(name) || installed(name)) return null
+  return `${spec}: no package of that name is installed for this draft. Add it to the draft's .tamari/package.json: it is installed once an admin approves the draft.`
 }
 
 /**
- * What's wrong with a draft file, as sentences; none when it is fine. `dir`: the draft's .miso/
+ * What's wrong with a draft file, as sentences; none when it is fine. `dir`: the draft's .tamari/
  * folder (a real path), which relative and absolute imports must stay in.
  */
 export function draftSourceProblems(
@@ -89,7 +90,7 @@ export function draftSourceProblems(
   const from = dirname(real(file))
   const specifier = (spec: string) => {
     // A file as the live space had it (`started`) may import what the live file imports: its
-    // stylesheets, files outside .miso/, packages by its own names. Every file it reaches inside the
+    // stylesheets, files outside .tamari/, packages by its own names. Every file it reaches inside the
     // copy goes through this guard itself. What makes the build run code stays refused.
     if (started) {
       if (SCHEME.test(spec) && !spec.startsWith('node:')) problems.push(`${spec}: an import with a scheme (such as macro:) isn't allowed in a draft.`)
@@ -98,7 +99,7 @@ export function draftSourceProblems(
     if (/\.css(\?.*)?$/i.test(spec)) problems.push(`${spec}: a draft has no stylesheets of its own. Style with Tailwind classes.`)
     else if (spec.startsWith('.') || isAbsolute(spec)) {
       const target = resolve(from, spec)
-      if (!inside(dir, target) || !inside(dir, real(target))) problems.push(`${spec}: a draft imports only files in its own .miso/ folder.`)
+      if (!inside(dir, target) || !inside(dir, real(target))) problems.push(`${spec}: a draft imports only files in its own .tamari/ folder.`)
     } else {
       const problem = bareProblem(spec, installed)
       if (problem) problems.push(problem)
@@ -137,8 +138,8 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 export const blobSha = (bytes: Uint8Array): string => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
 
 /**
- * For each draft copy (`draftOf` and `baseCommit`), keyed by the real path of its .miso/ folder: each
- * file of the live space's .miso/ at the starting commit, by its path inside .miso/, with git's id
+ * For each draft copy (`draftOf` and `baseCommit`), keyed by the real path of its .tamari/ folder: each
+ * file of the live space's .tamari/ (or .miso/) at the starting commit, by its path inside it, with git's id
  * for its bytes. Empty for a copy whose commit git can't read, so nothing passes unchecked.
  */
 export function startingFiles(root: string, catalog: Catalog, git = gitLsTree): Map<string, Map<string, string>> {
@@ -147,13 +148,15 @@ export function startingFiles(root: string, catalog: Catalog, git = gitLsTree): 
     if (!space.draft || !space.draftOf || !space.baseCommit) continue
     const files = new Map<string, string>()
     if (/^[0-9a-f]{40}$/.test(space.baseCommit)) {
-      const prefix = `${space.draftOf}/.miso/`
-      for (const line of git(join(root, 'workspaces'), space.baseCommit, prefix).split('\n')) {
-        const m = line.match(/^\d+ blob ([0-9a-f]{40})\t(.+)$/)
-        if (m && m[2].startsWith(prefix)) files.set(m[2].slice(prefix.length), m[1])
+      for (const dirName of SPACE_DIR_NAMES) {
+        const prefix = `${space.draftOf}/${dirName}/`
+        for (const line of git(join(root, 'workspaces'), space.baseCommit, prefix).split('\n')) {
+          const m = line.match(/^\d+ blob ([0-9a-f]{40})\t(.+)$/)
+          if (m && m[2].startsWith(prefix)) files.set(m[2].slice(prefix.length), m[1])
+        }
       }
     }
-    out.set(real(misoDir(root, space.folder)), files)
+    out.set(real(tamariDir(root, space.folder)), files)
   }
   return out
 }
@@ -168,7 +171,7 @@ export function draftGuardPlugin(root: string, catalog: Catalog, installed: (nam
   const dirs = draftDirs(root, catalog)
   const starting = startingFiles(root, catalog)
   return {
-    name: 'miso-draft-guard',
+    name: 'tamari-draft-guard',
     setup(build) {
       if (!dirs.length) return
       // Bun hands onLoad real paths. Only code and stylesheets: an onLoad hook that matches a file

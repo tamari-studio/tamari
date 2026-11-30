@@ -17,7 +17,7 @@ export function setSupabase(client: SupabaseClient): void {
 }
 
 export function getSupabase(): SupabaseClient {
-  if (!supabase) throw new Error('miso: Supabase client not ready')
+  if (!supabase) throw new Error('tamari: Supabase client not ready')
   return supabase
 }
 

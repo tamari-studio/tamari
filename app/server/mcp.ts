@@ -18,8 +18,8 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { parse, stringify } from 'devalue'
 import type { Hono, MiddlewareHandler } from 'hono'
 import type { Hidden } from '../lib/access'
-import { APP_NAME } from '../lib/brand'
-import type { Catalog } from '../lib/types'
+import { APP_NAME, mcpServerName } from '../lib/brand'
+import type { Catalog, SpaceAccessRule } from '../lib/types'
 import type { AuthEnv, AuthedUser } from './auth'
 import { InputError } from './connectors'
 import { createAiToken, NOT_SET_UP, supabaseAiTokenStore, supabaseTokenAuth, type AiTokenStore, type TokenResult, type TokenUser } from './mcp-tokens'
@@ -38,6 +38,8 @@ export type McpOptions = {
   modules: ServerModules
   // The app's own answer to "what doesn't this member see" (app.ts), rules cache included.
   hiddenOf(user: AuthedUser): Promise<Hidden>
+  // The Space access page's rules (app.ts, cached), for what list_spaces tells an admin.
+  rulesOf?(user: AuthedUser): Promise<SpaceAccessRule[]>
   // The browser's sign-in, for the token routes.
   requireUser: MiddlewareHandler<AuthEnv>
   // Test seams; by default Supabase.
@@ -65,6 +67,7 @@ export function toolContext(options: McpOptions, user: TokenUser): ToolContext {
     user,
     catalog,
     hidden: hiddenOnce,
+    rules: options.rulesOf ? () => options.rulesOf!(user) : undefined,
     editsSpaces: user.editsSpaces === true,
     // Past the sign-in cache (auth.ts keeps a verified member for a minute): only an active member's tier counts.
     currentTier: () => (options.currentTier ?? readTier)(user),
@@ -95,7 +98,19 @@ export function toolContext(options: McpOptions, user: TokenUser): ToolContext {
       if (draft && (await hiddenOnce()).folders.has(draft.folder)) throw new ToolRefusal(SPACE_UNAVAILABLE(draft.folder))
       const run = draft ?? { folder, spaceId: space.id }
       try {
-        return parse(await (options.callServerFunction ?? callServerFunction)({ modules, folder: run.folder, moduleKey, fn, spaceId: run.spaceId, body: stringify(args), caller: user }))
+        return parse(
+          await (options.callServerFunction ?? callServerFunction)({
+            modules,
+            folder: run.folder,
+            moduleKey,
+            fn,
+            spaceId: run.spaceId,
+            body: stringify(args),
+            caller: user,
+            origin: draft ? 'draft' : 'member',
+            codeSpaceId: draft ? null : space.id
+          })
+        )
       } catch (err) {
         // 404 is only ever "no such module or function in this build" (rpc.ts): the space is older
         // than the tool. Anything else an RpcError carries is the space's own words for the person
@@ -123,7 +138,7 @@ export async function readTier(user: TokenUser): Promise<string | null> {
 export function mcpServerFor(ctx: ToolContext, spacesVolume = false): McpServer {
   const rules = spacesVolume ? DESIGN_RULES() : ''
   const server = new McpServer(
-    { name: 'miso', title: APP_NAME, version: '1.0.0' },
+    { name: 'tamari', title: APP_NAME, version: '1.0.0' },
     {
       instructions:
         `A team's ${APP_NAME} workspace, as the member who connected it: the spaces they see, shared records and vault notes. ` +
@@ -193,11 +208,11 @@ export function registerMcp(app: Hono<AuthEnv>, options: McpOptions): void {
     if (c.req.method !== 'POST') return refuse(405, 'Send MCP messages with POST.', { Allow: 'POST' })
 
     const token = c.req.header('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim()
-    const challenge = { 'WWW-Authenticate': `Bearer realm="${APP_NAME}"` }
+    const challenge = { 'WWW-Authenticate': `Bearer realm="${mcpServerName()}"` }
     if (!token) return refuse(401, `Add a connection token from ${APP_NAME}'s Settings as "Authorization: Bearer <token>".`, challenge)
     const user = await memberForToken(token)
     if (user === 'unauthenticated') {
-      return refuse(401, `That connection token isn't valid, or it was deleted. Make a new one in ${APP_NAME}'s Settings.`, { 'WWW-Authenticate': `Bearer realm="${APP_NAME}", error="invalid_token"` })
+      return refuse(401, `That connection token isn't valid, or it was deleted. Make a new one in ${APP_NAME}'s Settings.`, { 'WWW-Authenticate': `Bearer realm="${mcpServerName()}", error="invalid_token"` })
     }
     if (user === 'forbidden') return refuse(403, 'This account is not a member of this workspace.')
     if (user === 'not-set-up') return refuse(503, NOT_SET_UP)

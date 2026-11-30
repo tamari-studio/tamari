@@ -1,4 +1,4 @@
-// The hosted twin of local miso's server/dto-session.ts (plan 31): the secret
+// The hosted twin of local Tamari's server/dto-session.ts (plan 31): the secret
 // key lives in Vercel env, and space calls get only the access token, masked
 // the same way the vault login is (see rpc.ts).
 import { createSessionBroker, SECRET_KEY_ENV, supabaseAuthOps } from '../vendor/dto-core/session'

@@ -1,5 +1,5 @@
 // The files of the spaces in the Compose install's volume (server/spaces-volume.ts), for the MCP
-// tools (server/mcp-space-tools.ts). A path is relative to a space's .miso/ folder, such as
+// tools (server/mcp-space-tools.ts). A path is relative to a space's .tamari/ folder, such as
 // views/home.tsx: only files there, no dot files or folders, no node_modules, and package.json only
 // at the top, checked by server/space-packages.ts.
 //
@@ -11,6 +11,8 @@ import { randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { APP_NAME } from '../lib/brand'
+import { SPACE_DIR } from '../lib/legacy'
+import { spaceDirName, spaceDirPath } from '../lib/space-dir'
 import { designProblems } from '../lib/space-design'
 import { APP_ROOT } from '../lib/roots'
 import { requestBuild, type BuildStatus } from './build-status'
@@ -29,17 +31,17 @@ const PATH_MAX = 200
 const SUMMARY_MAX = 200
 const LOCK_STALE_MS = 10 * 60_000
 const TEXT_FILE = /\.(tsx?|jsx?|css|md|json|txt|svg)$/
-const KIT = join(APP_ROOT, 'template', 'spaces', 'startup', '.miso', 'ui', 'kit.tsx')
+const KIT = join(spaceDirPath(join(APP_ROOT, 'template', 'spaces', 'startup')), 'ui', 'kit.tsx')
 // Top-level paths of the app itself (client/lib/router.ts) and of the gateway (selfhost/kong.yml).
 const RESERVED_SLUGS = new Set(['connectors', 'members', 'space-access', 'usage', 'proposals', 'settings', 'shared-data', 'api', 'assets', 'auth', 'rest', 'realtime'])
 
 // Said to the caller as it is: what to change so it works.
 export class FileRefusal extends Error {}
 
-/** A path relative to a space's .miso/, checked and normalised. */
+/** A path relative to a space's .tamari/ (.miso/ in an older space), checked and normalised. */
 export function checkPath(raw: unknown): string {
   if (typeof raw !== 'string' || !raw || raw.length > PATH_MAX) {
-    throw new FileRefusal(`A path is 1 to ${PATH_MAX} characters, relative to the space's .miso/ folder, such as views/home.tsx.`)
+    throw new FileRefusal(`A path is 1 to ${PATH_MAX} characters, relative to the space's .tamari/ folder, such as views/home.tsx.`)
   }
   const parts = raw.split('/')
   for (const part of parts) {
@@ -47,10 +49,10 @@ export function checkPath(raw: unknown): string {
     if (part === 'node_modules') throw new FileRefusal(`${raw}: node_modules is not part of a space's code.`)
   }
   const name = parts.at(-1)!
-  // One package.json, at the top of .miso/ (server/space-packages.ts installs what it lists). The
+  // One package.json, at the top of .tamari/ (server/space-packages.ts installs what it lists). The
   // app makes the lockfile itself; a package.json deeper down would change how the build reads the
   // files under it.
-  if (name === 'package.json' && parts.length > 1) throw new FileRefusal(`${raw}: a space has one package.json, at the top of its .miso/ folder.`)
+  if (name === 'package.json' && parts.length > 1) throw new FileRefusal(`${raw}: a space has one package.json, at the top of its .tamari/ folder.`)
   if (name === 'bun.lock' || name === 'bun.lockb' || name === 'bunfig.toml') throw new FileRefusal(`${raw}: the app installs a space's packages itself; a space has only its package.json.`)
   if (!TEXT_FILE.test(name)) throw new FileRefusal(`${raw}: only .ts, .tsx, .js, .jsx, .css, .md, .json, .txt and .svg files.`)
   return parts.join('/')
@@ -112,29 +114,36 @@ export function removeSpace(entry: SpaceEntry, dir = SPACES_DIR): void {
   writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`)
 }
 
-/** The absolute path, refused when anything on the way (a symlink) could lead out of the space's .miso/. */
+/**
+ * The code folder's name in the space's folder inside the volume: `.tamari`, or `.miso` for a space
+ * made before the rename. What a path in the volume (a commit's file list, a diff) starts with.
+ */
+export const spaceDirIn = (dir: string, folder: string): string => spaceDirName(join(dir, folder))
+
+/** The absolute path, refused when anything on the way (a symlink) could lead out of the space's .tamari/. */
 function inside(dir: string, folder: string, rel: string): string {
   const root = realpathSync(dir)
+  const name = spaceDirIn(root, folder)
   let path = join(root, folder)
-  for (const part of ['.miso', ...rel.split('/')]) {
+  for (const part of [name, ...rel.split('/')]) {
     let link = false
     try {
       link = lstatSync(path).isSymbolicLink()
     } catch {
       // Not there yet: nothing to follow.
     }
-    if (link) throw new FileRefusal(`${folder}/.miso/${rel}: a link inside a space is not followed.`)
+    if (link) throw new FileRefusal(`${folder}/${name}/${rel}: a link inside a space is not followed.`)
     path = join(path, part)
   }
   try {
-    if (lstatSync(path).isSymbolicLink()) throw new FileRefusal(`${folder}/.miso/${rel}: a link inside a space is not followed.`)
+    if (lstatSync(path).isSymbolicLink()) throw new FileRefusal(`${folder}/${name}/${rel}: a link inside a space is not followed.`)
   } catch (err) {
     if (err instanceof FileRefusal) throw err
   }
   return path
 }
 
-/** Every file of the space's .miso/ the tools may show: no dot files, no node_modules, no links. */
+/** Every file of the space's .tamari/ the tools may show: no dot files, no node_modules, no links. */
 export function listFiles(folder: string, dir = SPACES_DIR): { path: string; chars: number }[] {
   const root = inside(dir, folder, '')
   const out: { path: string; chars: number }[] = []
@@ -153,8 +162,8 @@ export function listFiles(folder: string, dir = SPACES_DIR): { path: string; cha
 export function readFile(folder: string, rawPath: unknown, dir = SPACES_DIR): string {
   const rel = checkReadPath(rawPath)
   const path = inside(dir, folder, rel)
-  if (!existsSync(path) || !statSync(path).isFile()) throw new FileRefusal(`${folder}/.miso/${rel} isn't there.`)
-  if (statSync(path).size > FILE_MAX_CHARS * 4) throw new FileRefusal(`${folder}/.miso/${rel} is too large to read here.`)
+  if (!existsSync(path) || !statSync(path).isFile()) throw new FileRefusal(`${folder}/${spaceDirIn(dir, folder)}/${rel} isn't there.`)
+  if (statSync(path).size > FILE_MAX_CHARS * 4) throw new FileRefusal(`${folder}/${spaceDirIn(dir, folder)}/${rel} is too large to read here.`)
   return readFileSync(path, 'utf8')
 }
 
@@ -224,7 +233,7 @@ export function checkChange(
       const wrong = packageJsonProblems(f.content)
       if (wrong.length) throw new FileRefusal(wrong.join('\n'))
     }
-    problems.push(...designProblems(`${folder}/.miso/${f.path}`, f.content))
+    problems.push(...designProblems(`${folder}/${SPACE_DIR}/${f.path}`, f.content))
     inside(dir, folder, f.path)
   }
   if (total > CHANGE_MAX_CHARS) throw new FileRefusal(`At most ${CHANGE_MAX_CHARS} characters in one change.`)
@@ -390,17 +399,17 @@ export function planSpace(rawName: unknown, rawSlug: unknown, taken: { ids: Set<
 }
 
 /** The files writeSpace() writes, relative to the volume. */
-export const spaceFiles = (space: NewSpace): string[] => [`${space.folder}/.miso/.workspace.json`, `${space.folder}/.miso/ui/kit.tsx`, 'spaces.json']
+export const spaceFiles = (space: NewSpace): string[] => [`${space.folder}/${SPACE_DIR}/.workspace.json`, `${space.folder}/${SPACE_DIR}/ui/kit.tsx`, 'spaces.json']
 
 /**
  * The new space's folder (its name, and the kit every space starts from) and its spaces.json entry.
  * `draftBy`: the member whose draft it is; the space is theirs alone until it is published.
  */
 export function writeSpace(space: NewSpace, dir = SPACES_DIR, draftBy?: string): void {
-  const miso = join(dir, space.folder, '.miso')
-  mkdirSync(join(miso, 'ui'), { recursive: true })
-  writeFileSync(join(miso, '.workspace.json'), `${JSON.stringify({ name: space.name }, null, 2)}\n`)
-  if (existsSync(KIT)) copyFileSync(KIT, join(miso, 'ui', 'kit.tsx'))
+  const tamari = join(dir, space.folder, SPACE_DIR)
+  mkdirSync(join(tamari, 'ui'), { recursive: true })
+  writeFileSync(join(tamari, '.workspace.json'), `${JSON.stringify({ name: space.name }, null, 2)}\n`)
+  if (existsSync(KIT)) copyFileSync(KIT, join(tamari, 'ui', 'kit.tsx'))
   const file = join(dir, 'spaces.json')
   const parsed = JSON.parse(readFileSync(file, 'utf8')) as { spaces: SpaceEntry[] }
   parsed.spaces.push({ folder: space.folder, id: space.id, slug: space.slug, ...(draftBy ? { draft: true, createdBy: draftBy } : {}) })

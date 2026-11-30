@@ -1,11 +1,14 @@
-// Bun plugins that let the hosted build compile space code the way local miso
-// does (server/bundler/build-applet.ts in the miso repo), but as one app:
+// Bun plugins that let the hosted build compile space code the way local Tamari
+// does (server/bundler/build-applet.ts in the Tamari repo), but as one app:
 //
 //   • `.server` imports  → RPC stubs that call /api/rpc/<folder>/<module>/<fn>
-//   • `miso` / `moi`      → a runtime bound to the importing file's space
-//   • `@miso/dto-core/*`  → the vendored copy in app/vendor/dto-core
-//   • `@miso/store`       → packages/store
-//   • `@miso/caller`      → packages/caller there too, once the pinned spaces have it
+//   • `tamari` / `miso` / `moi` → a runtime bound to the importing file's space
+//   • `@tamari/store`     → packages/store
+//   • `@tamari/caller`    → packages/caller there too, once the pinned spaces have it
+//   • org packages        → org-packages/@scope/name (app/lib/org-packages.ts), for imports from
+//                           spaces and org packages; the shell's own code keeps its own copies
+//   • `@tamari/dto-core/*` → the vendored copy in app/vendor/dto-core, unless the org has one
+//   • `@miso/*`           → the same packages under their old names (pinned and org spaces)
 //   • bare packages       → the repo root's node_modules first, so every space
 //                           shares one React and the build doesn't depend on
 //                           which spaces happen to have node_modules installed.
@@ -15,6 +18,8 @@
 import type { BunPlugin } from 'bun'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { RUNTIME_MODULES, SPACE_DIR_NAMES, tamariPackage } from '../lib/legacy'
+import { ORG_PACKAGES, orgPackageNames, packageOf, readManifest } from '../lib/org-packages'
 import { APP_ROOT } from '../lib/roots'
 
 export const ROOT = APP_ROOT
@@ -22,6 +27,7 @@ const WORKSPACES = join(APP_ROOT, 'workspaces')
 const STORE = join(APP_ROOT, 'packages', 'store', 'index.ts')
 const CALLER = join(APP_ROOT, 'packages', 'caller', 'index.ts')
 const DTO_CORE = join(ROOT, 'app', 'vendor', 'dto-core')
+const ORG_DIR = join(ROOT, ORG_PACKAGES)
 const RUNTIME = join(ROOT, 'app', 'client', 'runtime', 'applet-runtime.ts')
 export const RPC = join(ROOT, 'app', 'client', 'runtime', 'rpc.ts')
 
@@ -33,17 +39,17 @@ function real(path: string): string {
   }
 }
 
-// The space folder and `.miso`-relative path of a file under workspaces/, or
-// null for files elsewhere (app code, node_modules).
-export function spaceOf(path: string): { folder: string; misoRel: string } | null {
+// The space folder and `.tamari`-relative (or `.miso`-relative, in a repo from before the rename)
+// path of a file under workspaces/, or null for files elsewhere (app code, node_modules).
+export function spaceOf(path: string): { folder: string; tamariRel: string } | null {
   const rel = relative(real(WORKSPACES), real(path)).split(sep).join('/')
   if (rel.startsWith('..')) return null
-  const [folder, misoDir, ...rest] = rel.split('/')
-  if (!folder || misoDir !== '.miso' || rest.length === 0) return null
-  return { folder, misoRel: rest.join('/') }
+  const [folder, spaceDir, ...rest] = rel.split('/')
+  if (!folder || !spaceDir || !SPACE_DIR_NAMES.includes(spaceDir) || rest.length === 0) return null
+  return { folder, tamariRel: rest.join('/') }
 }
 
-// Exports of a `.server.ts` file, the way local miso validates them: every
+// Exports of a `.server.ts` file, the way local Tamari validates them: every
 // runtime export must be an async function.
 const scanner = new Bun.Transpiler({ loader: 'ts' })
 export function serverExports(path: string): string[] {
@@ -53,7 +59,8 @@ export function serverExports(path: string): string[] {
 }
 
 function resolveDtoCore(specifier: string): string | undefined {
-  const sub = specifier === '@miso/dto-core' ? 'index' : specifier.slice('@miso/dto-core/'.length)
+  const name = tamariPackage(specifier)
+  const sub = name === '@tamari/dto-core' ? 'index' : name.slice('@tamari/dto-core/'.length)
   const file = join(DTO_CORE, `${sub}.ts`)
   return existsSync(file) ? file : undefined
 }
@@ -101,6 +108,41 @@ function exportsTarget(exports: ExportsValue, subpath: string): string | undefin
   return undefined
 }
 
+const SOURCE_EXTS = ['', '.ts', '.tsx', '.js', '.mjs', '/index.ts', '/index.tsx', '/index.js']
+
+/**
+ * The file `specifier` (`@scope/name` or `@scope/name/<subpath>`) names in the org package at `dir`.
+ * With `exports`, only what it exports resolves; without, the subpath is a file in the package (`main`
+ * or index for the package itself). Throws when the package doesn't have it, so a missing export fails
+ * the build by name instead of quietly falling back to the shell's copy.
+ */
+export function resolveOrgPackage(specifier: string, dir: string): string {
+  const name = packageOf(specifier)!
+  const subpath = specifier === name ? '.' : `.${specifier.slice(name.length)}`
+  const manifest = readManifest(dir) ?? {}
+  let target: string | undefined
+  if (manifest.exports !== undefined) {
+    target = exportsTarget(manifest.exports as ExportsValue, subpath)
+    if (!target) throw new Error(`${specifier}: the org package ${name} does not export ${subpath} (the "exports" of its package.json)`)
+  } else {
+    target = subpath === '.' ? (typeof manifest.main === 'string' ? manifest.main : './index') : subpath
+  }
+  const base = join(dir, target)
+  if (!base.startsWith(dir + sep)) throw new Error(`${specifier}: ${target} points outside the org package ${name}`)
+  for (const ext of SOURCE_EXTS) {
+    const file = base + ext
+    if (existsSync(file) && statSync(file).isFile()) return file
+  }
+  throw new Error(`${specifier}: ${target} is not a file in the org package ${name}`)
+}
+
+// Whether `importer` is org code (a space, or an org package) rather than the shell's own.
+function isOrgCode(importer: string): boolean {
+  if (spaceOf(importer)) return true
+  const rel = relative(real(ORG_DIR), real(importer))
+  return !rel.startsWith('..') && !isAbsolute(rel)
+}
+
 // The ESM build of a root package for a browser bundle. `resolved` is where Bun.resolveSync put
 // it (the node conditions, which for @tabler/icons-react is a CommonJS build the
 // bundler can't tree-shake: the whole icon set ended up in the first page load). Falls back to
@@ -138,7 +180,7 @@ const SOURCE_FILE = /\.(tsx?|jsx?|mjs)$/
 function sourceFiles(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name.startsWith('.') && entry.name !== '.miso') continue
+    if (entry.name === 'node_modules' || entry.name.startsWith('.') && !SPACE_DIR_NAMES.includes(entry.name)) continue
     const path = join(dir, entry.name)
     if (entry.isDirectory()) sourceFiles(path, out)
     else if (SOURCE_FILE.test(entry.name)) out.push(path)
@@ -199,9 +241,9 @@ function tablerPlugin(build: Parameters<BunPlugin['setup']>[0]): void {
       contents = names && existsSync(join(esmDir, 'icons')) ? tablerModule(names, esmDir) : null
     }
     if (contents === null) return undefined
-    return { path: 'icons', namespace: 'miso-tabler' }
+    return { path: 'icons', namespace: 'tamari-tabler' }
   })
-  build.onLoad({ filter: /.*/, namespace: 'miso-tabler' }, () => ({ contents: contents!, loader: 'js' }))
+  build.onLoad({ filter: /.*/, namespace: 'tamari-tabler' }, () => ({ contents: contents!, loader: 'js' }))
 }
 
 // Matches a bare import of a package in the root's node_modules, and of nothing else.
@@ -229,19 +271,29 @@ export function rootResolverPlugin(
 ): BunPlugin {
   const searchFrom = (importer: string) => (options.target === 'browser' ? [ROOT] : [ROOT, dirname(importer)])
   return {
-    name: 'miso-root-resolver',
+    name: 'tamari-root-resolver',
     setup(build) {
       if (options.target === 'browser') tablerPlugin(build)
-      build.onResolve({ filter: /^@miso\/store$/ }, () => ({ path: STORE }))
+      build.onResolve({ filter: /^@(tamari|miso)\/store$/ }, () => ({ path: STORE }))
       // Spaces pinned before packages/caller existed don't import it; left unresolved, a
       // stray import fails the build as any unknown package would.
-      build.onResolve({ filter: /^@miso\/caller$/ }, () => (existsSync(CALLER) ? { path: CALLER } : undefined))
-      build.onResolve({ filter: /^@miso\/dto-core(\/.*)?$/ }, args => {
+      build.onResolve({ filter: /^@(tamari|miso)\/caller$/ }, () => (existsSync(CALLER) ? { path: CALLER } : undefined))
+      // The org's packages, for spaces and org packages. Listed once per build, in a filter that
+      // matches only their names, so no other package's resolution goes through here (rootPackages).
+      const orgNames = orgPackageNames(ROOT)
+      if (orgNames.length) {
+        const escaped = orgNames.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+        build.onResolve({ filter: new RegExp(`^(?:${escaped.join('|')})(?:/.*)?$`) }, args => {
+          if (!isOrgCode(args.importer)) return undefined
+          return { path: resolveOrgPackage(args.path, join(ORG_DIR, packageOf(args.path)!)) }
+        })
+      }
+      build.onResolve({ filter: /^@(tamari|miso)\/dto-core(\/.*)?$/ }, args => {
         const path = resolveDtoCore(args.path)
         return path ? { path } : undefined
       })
       build.onResolve({ filter: options.target === 'browser' ? rootPackages() : BARE }, args => {
-        if (args.path === 'miso' || args.path === 'moi' || args.path.startsWith('bun')) return undefined
+        if (RUNTIME_MODULES.includes(args.path) || args.path.startsWith('bun')) return undefined
         for (const from of searchFrom(args.importer)) {
           try {
             const path = Bun.resolveSync(args.path, from)
@@ -258,9 +310,9 @@ export function rootResolverPlugin(
         // and takes the whole function down, try/catch or not. A module that throws keeps the
         // old promise (only the module that needs the package fails, when called) and lets an
         // optional require inside try/catch fall back as its author meant.
-        return { path: args.path, namespace: 'miso-missing' }
+        return { path: args.path, namespace: 'tamari-missing' }
       })
-      build.onLoad({ filter: /.*/, namespace: 'miso-missing' }, args => ({
+      build.onLoad({ filter: /.*/, namespace: 'tamari-missing' }, args => ({
         contents: `throw new Error(${JSON.stringify(`${args.path} is not installed in the hosted app`)})`,
         loader: 'js'
       }))
@@ -268,17 +320,17 @@ export function rootResolverPlugin(
   }
 }
 
-// Browser-only: turn `.server` imports into RPC stubs and bind `miso`/`moi` to
+// Browser-only: turn `.server` imports into RPC stubs and bind `tamari`/`miso`/`moi` to
 // the importing file's space.
 export function appletRuntimePlugin(): BunPlugin {
   return {
-    name: 'miso-applet-runtime',
+    name: 'tamari-applet-runtime',
     setup(build) {
-      build.onResolve({ filter: /^(miso|moi)$/ }, args => {
+      build.onResolve({ filter: /^(tamari|miso|moi)$/ }, args => {
         const space = spaceOf(args.importer)
-        return { path: space?.folder ?? '_', namespace: 'miso-runtime' }
+        return { path: space?.folder ?? '_', namespace: 'tamari-runtime' }
       })
-      build.onLoad({ filter: /.*/, namespace: 'miso-runtime' }, args => ({
+      build.onLoad({ filter: /.*/, namespace: 'tamari-runtime' }, args => ({
         loader: 'js',
         contents: [
           `import { runtimeFor } from ${JSON.stringify(RUNTIME)};`,
@@ -295,7 +347,7 @@ export function appletRuntimePlugin(): BunPlugin {
         if (!args.path.startsWith('.')) return undefined
         return {
           path: join(dirname(args.importer), args.path.replace(/\.server(\.[jt]s)?$/, '.server.ts')),
-          namespace: 'miso-server-proxy'
+          namespace: 'tamari-server-proxy'
         }
       })
       // Fails closed: a `.server.ts` file the stub above didn't catch (a bare or
@@ -303,10 +355,14 @@ export function appletRuntimePlugin(): BunPlugin {
       build.onLoad({ filter: /\.server\.ts$/ }, args => {
         throw new Error(`${args.path} is server code: import it with a relative path ending in .server, so the browser gets a stub.`)
       })
-      build.onLoad({ filter: /.*/, namespace: 'miso-server-proxy' }, args => {
+      // Public and cron functions have no browser stub: they are called by address or by schedule.
+      build.onLoad({ filter: /\.(public|cron)\.ts$/ }, args => {
+        throw new Error(`${args.path} is server code that runs by itself (a public or cron function): a view or widget can't import it. Put shared code in a plain file, or call it through a .server.ts function.`)
+      })
+      build.onLoad({ filter: /.*/, namespace: 'tamari-server-proxy' }, args => {
         const space = spaceOf(args.path)
-        if (!space) throw new Error(`${args.path} is outside every space's .miso folder`)
-        const moduleKey = space.misoRel.replace(/\.server\.ts$/, '')
+        if (!space) throw new Error(`${args.path} is outside every space's .tamari folder`)
+        const moduleKey = space.tamariRel.replace(/\.server\.ts$/, '')
         const names = serverExports(args.path)
         return {
           loader: 'js',

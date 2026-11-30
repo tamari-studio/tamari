@@ -1,5 +1,5 @@
 // Applies the shell's migrations (supabase/migrations) and then the org's
-// (.miso/migrations) to the org's database, tracked in one ledger,
+// (.tamari/migrations) to the org's database, tracked in one ledger,
 // public.miso_migrations (source, filename, checksum). Ported from an earlier
 // runner (scripts/db-migrate.ts) and keeps its rules:
 //
@@ -11,8 +11,9 @@
 //
 // SQL goes through the Supabase Management API as SUPABASE_ACCESS_TOKEN, else the
 // Supabase CLI's own login from the macOS keychain (`supabase login`).
-// shortcut: `miso migrate` is for hosted projects only; postgresQuery() below is the local one, used by `miso provision`.
+// shortcut: `tamari migrate` is for hosted projects only; postgresQuery() below is the local one, used by `tamari provision`.
 import { join } from 'node:path'
+import { orgHome } from './org'
 
 export const LEDGER = 'public.miso_migrations'
 
@@ -122,7 +123,7 @@ export function accessToken(): string {
   return token
 }
 
-/** Runs SQL on a local Supabase's Postgres (`supabase start`), for `miso provision --target local`. */
+/** Runs SQL on a local Supabase's Postgres (`supabase start`), for `tamari provision --target local`. */
 export function postgresQuery(url: string): { query: Query; close: () => Promise<void> } {
   // One connection: the files send their own begin/commit, which a pool would spread over several.
   const sql = new Bun.SQL(url, { max: 1 })
@@ -146,7 +147,7 @@ export function managementQuery(ref: string, token: string, fetchImpl: typeof fe
 export async function migrationFiles(shellDir: string, orgRoot: string): Promise<MigrationFile[]> {
   return [
     ...(await readMigrations('shell', join(shellDir, 'supabase', 'migrations'))),
-    ...(await readMigrations('org', join(orgRoot, '.miso', 'migrations')))
+    ...(await readMigrations('org', join(orgRoot, orgHome(orgRoot).dir, 'migrations')))
   ]
 }
 

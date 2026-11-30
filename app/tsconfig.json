@@ -15,7 +15,14 @@
     "verbatimModuleSyntax": false,
     "types": ["bun"],
     // api/server.ts imports the build's api/_generated/server-entry.js; types/ stands in for it before a build.
-    "rootDirs": ["..", "./types"]
+    "rootDirs": ["..", "./types"],
+    // The packages as spaces from before the rename import them (@miso/*); the build maps them the
+    // same way (build/plugins.ts). The new names resolve through node_modules (the workspaces).
+    "paths": {
+      "@miso/store": ["../packages/store/index.ts"],
+      "@miso/caller": ["../packages/caller/index.ts"],
+      "@miso/dto-core/*": ["./vendor/dto-core/*"]
+    }
   },
   "include": ["./**/*.ts", "./**/*.tsx", "../api/server.ts", "../scripts/**/*.ts", "../packages/**/*.ts"],
   "exclude": ["./vendor/**", "./.generated/**"]

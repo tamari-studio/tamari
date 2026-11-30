@@ -36,3 +36,12 @@ export function parseDomain(input: unknown): string {
   if (PUBLIC_MAIL.has(domain)) throw new InputError(`Anyone can get a ${domain} address, so that would let anyone in. Add your organisation's own domain.`)
   return domain
 }
+
+// The Google sign-in hint (`hd`): the one domain new people sign up with, so Google's account
+// chooser offers only that organisation's accounts. Only when exactly one domain is allowed and it
+// is an organisation's own; with none or several there is no hint (and nothing about them is said).
+export function signInDomainHint(domains: readonly string[]): string | null {
+  if (domains.length !== 1) return null
+  const domain = domains[0]!.toLowerCase()
+  return HOSTNAME.test(domain) && !PUBLIC_MAIL.has(domain) ? domain : null
+}

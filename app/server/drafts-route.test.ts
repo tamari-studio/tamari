@@ -97,12 +97,12 @@ test('the build decides which modules are unchanged, by their bytes', () => {
     mkdirSync(join(root, path, '..'), { recursive: true })
     writeFileSync(join(root, path), text)
   }
-  put('workspaces/sales/.miso/lib/same.server.ts', 'export const go = () => 1')
-  put('workspaces/sales/.miso/lib/changed.server.ts', 'export const go = () => 1')
-  put('workspaces/d/.miso/lib/same.server.ts', 'export const go = () => 1')
-  put('workspaces/d/.miso/lib/changed.server.ts', 'export const go = () => 2')
-  put('workspaces/d/.miso/lib/new.server.ts', 'export const go = () => 3')
-  put('workspaces/m/.miso/lib/data.server.ts', 'export const go = () => 1')
+  put('workspaces/sales/.tamari/lib/same.server.ts', 'export const go = () => 1')
+  put('workspaces/sales/.tamari/lib/changed.server.ts', 'export const go = () => 1')
+  put('workspaces/d/.tamari/lib/same.server.ts', 'export const go = () => 1')
+  put('workspaces/d/.tamari/lib/changed.server.ts', 'export const go = () => 2')
+  put('workspaces/d/.tamari/lib/new.server.ts', 'export const go = () => 3')
+  put('workspaces/m/.tamari/lib/data.server.ts', 'export const go = () => 1')
   const built: Catalog = { spaces: [space('s', 'sales'), space('d', 'd', { draft: true, draftOf: 'sales' }), space('m', 'm', { draft: true })], applets: [] }
   markSameModules(root, built)
   expect(built.spaces[1]!.sameModules).toEqual(['lib/same'])

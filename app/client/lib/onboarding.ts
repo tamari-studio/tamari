@@ -1,7 +1,10 @@
-// The welcome step and the tour: what the tour says, which of its steps a viewer gets, where its
-// card sits, and whether this person has been through each already.
+// The welcome step and the tours: what the general tour says, a space's own tour (its
+// `.tamari/tour.json`, in the catalog), which steps a viewer gets, where the card sits, and whether
+// this person has been through each already.
 
 import { APP_NAME } from '../../lib/brand'
+import { getStored } from '../../lib/legacy'
+import type { Catalog } from '../../lib/types'
 
 export type TourStep = {
   // A `data-tour` anchor in the shell. Without one the step sits in the middle of the screen.
@@ -10,11 +13,27 @@ export type TourStep = {
   body: string
   // About the keyboard: left out on a touch screen.
   keyboard?: boolean
+  // Shown in the middle when its anchor isn't on screen (a tab someone closed), instead of left out.
+  keep?: boolean
+}
+
+// The anchor on a tab in a space's tab strip, for a space tour to point at: `tab:widgets`,
+// `tab:newsletter/posts`.
+export function tabAnchor(ref: string): string {
+  return ref === 'widgets' ? 'tab:widgets' : `tab:${ref.slice('view:'.length)}`
+}
+
+// The other way: the tab a step points at, so the tour can open it. Null for any other anchor.
+export function anchoredTab(target: string | undefined): string | null {
+  if (!target?.startsWith('tab:')) return null
+  const rest = target.slice('tab:'.length)
+  return rest === 'widgets' ? 'widgets' : `view:${rest}`
 }
 
 // One sentence on what it is and why you'd care, for a colleague who has never seen the app.
 // Anchors are sidebar rows and the tab strip, not page internals, so pages can change freely.
-export const TOUR_STEPS: TourStep[] = [
+// A function: the install's name (APP_NAME) is known only once the config has loaded.
+export const generalTourSteps = (): TourStep[] => [
   {
     title: `Welcome to ${APP_NAME}`,
     body: `${APP_NAME} is where your shared tools and numbers live. This tour shows you around in about a minute; press Esc to leave it at any time.`
@@ -77,9 +96,37 @@ export const TOUR_STEPS: TourStep[] = [
   }
 ]
 
-// A step whose anchor isn't on screen is left out: a page this tier doesn't get, or the sidebar on a phone.
+// A step whose anchor isn't on screen is left out: a page this tier doesn't get, or the sidebar on a
+// phone. A `keep` step stays, in the middle.
 export function visibleSteps(steps: readonly TourStep[], isVisible: (target: string) => boolean, touch = false): TourStep[] {
-  return steps.filter(step => (!step.target || isVisible(step.target)) && !(touch && step.keyboard))
+  return steps.filter(step => (!step.target || step.keep || isVisible(step.target)) && !(touch && step.keyboard))
+}
+
+// A space's tour as this viewer gets it, from their catalog: each step points at its view's tab (or
+// the widgets tab) and opens it. A step about a view they don't see is left out; so is a widgets
+// step in a space without widgets.
+export function spaceTourSteps(catalog: Catalog | undefined, folder: string | null | undefined): TourStep[] {
+  const space = folder ? catalog?.spaces.find(s => s.folder === folder) : undefined
+  if (!catalog || !space?.tour) return []
+  const shown = new Set(catalog.applets.filter(a => a.folder === space.folder).map(a => (a.kind === 'view' ? `view:${a.ref}` : 'widgets')))
+  return space.tour.flatMap(step => {
+    if (!step.view) return [{ title: step.title, body: step.text }]
+    const ref = step.view === 'widgets' ? 'widgets' : `view:${space.folder}/${step.view}`
+    return shown.has(ref) ? [{ target: tabAnchor(ref), keep: true, title: step.title, body: step.text }] : []
+  })
+}
+
+// What opens by itself: the general tour first, then the tour of the space on screen if it has one.
+// `done` is true for a tour they have dismissed for good, or closed with Esc on this load.
+export type OpenTour = { key: Seen; steps: readonly TourStep[] }
+
+export const generalTour = (): OpenTour => ({ key: 'tour', steps: generalTourSteps() })
+
+export function nextTour(spaceSlug: string | undefined, spaceSteps: readonly TourStep[], done: (key: Seen) => boolean): OpenTour | null {
+  if (!done('tour')) return generalTour()
+  if (!spaceSlug || !spaceSteps.length) return null
+  const key: Seen = `tour:${spaceSlug}`
+  return done(key) ? null : { key, steps: spaceSteps }
 }
 
 export type Box = { top: number; left: number; width: number; height: number }
@@ -104,15 +151,16 @@ export function placeCard(
 }
 
 // shortcut: "seen" is kept per browser (localStorage), so a second device or a cleared browser
-// shows the welcome step (until they are in a department) and the tour again; upgrade to a
-// per-member flag in the database if people complain.
-export type Seen = 'welcomed' | 'tour'
+// shows the welcome step (until they are in a department) and the tours again; upgrade to a
+// per-member flag in the database if people complain. A tour is "seen" only when they press Skip,
+// Don't show again or Done; Esc closes it until the next load.
+export type Seen = 'welcomed' | 'tour' | `tour:${string}`
 
-const seenKey = (what: Seen, userId: string) => `miso:${what}:${userId}`
+const seenKey = (what: Seen, userId: string) => `tamari:${what}:${userId}`
 
 export function hasSeen(what: Seen, userId: string): boolean {
   try {
-    return localStorage.getItem(seenKey(what, userId)) === '1'
+    return getStored(localStorage, seenKey(what, userId)) === '1'
   } catch {
     // Storage blocked: better to skip the tour than to show it on every load.
     return true
@@ -127,14 +175,20 @@ export function markSeen(what: Seen, userId: string): void {
   }
 }
 
-// The sidebar's "Take the tour" row asks; Onboarding listens.
-const TOUR_EVENT = 'miso:tour'
+// The sidebar's "Take the tour" row asks for the general tour, a space's ? button for that space's
+// tour (its slug); Onboarding listens.
+const TOUR_EVENT = 'tamari:tour'
 
 export function startTour(): void {
-  window.dispatchEvent(new Event(TOUR_EVENT))
+  window.dispatchEvent(new CustomEvent<string | null>(TOUR_EVENT, { detail: null }))
 }
 
-export function onStartTour(listener: () => void): () => void {
-  window.addEventListener(TOUR_EVENT, listener)
-  return () => window.removeEventListener(TOUR_EVENT, listener)
+export function startSpaceTour(slug: string): void {
+  window.dispatchEvent(new CustomEvent<string | null>(TOUR_EVENT, { detail: slug }))
+}
+
+export function onStartTour(listener: (spaceSlug: string | null) => void): () => void {
+  const handle = (event: Event) => listener((event as CustomEvent<string | null>).detail ?? null)
+  window.addEventListener(TOUR_EVENT, handle)
+  return () => window.removeEventListener(TOUR_EVENT, handle)
 }

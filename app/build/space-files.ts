@@ -1,16 +1,16 @@
-// The source files of a space's .miso/ folder, for the build. Skips installs
+// The source files of a space's .tamari/ folder (.miso/ before the rename), for the build. Skips installs
 // and dot-folders only: a folder named like `data` can hold code too.
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { misoDir } from '../lib/catalog'
+import { tamariDir } from '../lib/catalog'
 import type { Catalog } from '../lib/types'
 
 const skipped = (name: string) => name === 'node_modules' || name.startsWith('.')
 
-// Directories directly under a space's .miso/.
+// Directories directly under a space's .tamari/ (or .miso/).
 export function sourceDirs(root: string, folder: string): string[] {
-  const dir = misoDir(root, folder)
+  const dir = tamariDir(root, folder)
   if (!existsSync(dir)) return []
   return readdirSync(dir)
     .filter(name => !skipped(name))
@@ -18,21 +18,23 @@ export function sourceDirs(root: string, folder: string): string[] {
     .filter(path => statSync(path).isDirectory())
 }
 
-// Every `*.server.ts` in a space (not tests), as `<folder>/<module key>`.
-export function serverFiles(root: string, folder: string): { key: string; path: string }[] {
+// Every `*.server.ts` in a space (not tests), as `<folder>/<module key>`. `kind` picks the public
+// (`*.public.ts`) or cron (`*.cron.ts`) functions instead (build/space-functions.ts).
+export function serverFiles(root: string, folder: string, kind: 'server' | 'public' | 'cron' = 'server'): { key: string; path: string }[] {
   const out: { key: string; path: string }[] = []
-  const base = misoDir(root, folder)
+  const base = tamariDir(root, folder)
+  const suffix = `.${kind}.ts`
   const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
+    for (const name of readdirSync(dir).sort()) {
       if (skipped(name)) continue
       const path = join(dir, name)
       if (statSync(path).isDirectory()) walk(path)
-      else if (name.endsWith('.server.ts') && !name.includes('.test.')) {
-        out.push({ key: `${folder}/${relative(base, path).replace(/\.server\.ts$/, '')}`, path })
+      else if (name.endsWith(suffix) && !name.includes('.test.')) {
+        out.push({ key: `${folder}/${relative(base, path).slice(0, -suffix.length)}`, path })
       }
     }
   }
-  for (const dir of sourceDirs(root, folder)) walk(dir)
+  for (const dir of sourceDirs(root, folder).sort()) walk(dir)
   return out
 }
 

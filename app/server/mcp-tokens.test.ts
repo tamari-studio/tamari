@@ -92,7 +92,7 @@ test('a token becomes its member, through the same check as a browser session', 
 
 test('anything that is not a connection token is refused before the database is asked', async () => {
   const { memberFor, calls } = auth()
-  for (const value of ['', 'miso_ai_short', 'eyJhbGciOiJIUzI1NiJ9.e30.sig', `${newToken()}x`]) expect(await memberFor(value)).toBe('unauthenticated')
+  for (const value of ['', 'tamari_ai_short', 'eyJhbGciOiJIUzI1NiJ9.e30.sig', `${newToken()}x`]) expect(await memberFor(value)).toBe('unauthenticated')
   expect(calls.owner).toBe(0)
 })
 

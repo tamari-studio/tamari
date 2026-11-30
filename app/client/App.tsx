@@ -162,7 +162,7 @@ export function App() {
       <div className="flex min-h-0 flex-1">
         <Sidebar spaces={listed} />
         <TabSearch spaces={listed} tabs={workspace.data.tabs} />
-        <Onboarding />
+        <Onboarding space={space} />
         <div className="min-w-0 flex-1 overflow-auto">
           {/* A space has the menu in its tab strip; every other screen gets it here, or a phone has no way out. */}
           {!space && (

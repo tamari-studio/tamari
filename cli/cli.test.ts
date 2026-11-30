@@ -3,6 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { applyPending, applySql, decodeKeychainToken, isMissingLedger, LEDGER_DDL, planMigrations, readLedger, type MigrationFile } from './migrate'
+import { spaceDirPath } from '../app/lib/space-dir'
 import { addDesignRules, configText, DESIGN_HEADING, findOrgRoot, parseConfig, withVersion } from './org'
 import { cloneShell, gitAuthArgs, plist, repoUrl, sortTags } from './shell'
 import { copySpaces, prepareVercel, WORKFLOW, writeWorkflow } from './vercel'
@@ -33,10 +34,10 @@ describe('org config', () => {
     expect(next).toContain('# LaunchAgent')
   })
 
-  test('findOrgRoot walks up to the folder with .miso/miso.yaml', () => {
-    const root = mkdtempSync(join(tmpdir(), 'miso-org-'))
-    mkdirSync(join(root, '.miso'))
-    writeFileSync(join(root, '.miso', 'miso.yaml'), good)
+  test('findOrgRoot walks up to the folder with .tamari/tamari.yaml', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tamari-org-'))
+    mkdirSync(join(root, '.tamari'))
+    writeFileSync(join(root, '.tamari', 'tamari.yaml'), good)
     mkdirSync(join(root, 'a', 'b'), { recursive: true })
     expect(findOrgRoot(join(root, 'a', 'b'))).toBe(root)
     expect(findOrgRoot(tmpdir())).toBeNull()
@@ -44,7 +45,7 @@ describe('org config', () => {
 })
 
 describe('design rules in the org repo', () => {
-  const org = () => mkdtempSync(join(tmpdir(), 'miso-design-'))
+  const org = () => mkdtempSync(join(tmpdir(), 'tamari-design-'))
   const count = (text: string) => text.split(DESIGN_HEADING).length - 1
 
   test('appends once to an existing AGENTS.md and keeps what is there', () => {
@@ -74,7 +75,7 @@ describe('design rules in the org repo', () => {
 
   test('the pointer names a file the shell ships', () => {
     expect(existsSync(join(import.meta.dir, '..', 'docs', 'space-design.md'))).toBe(true)
-    expect(existsSync(join(import.meta.dir, '..', 'template', 'spaces', 'agency', '.miso', 'ui', 'kit.tsx'))).toBe(true)
+    expect(existsSync(join(spaceDirPath(join(import.meta.dir, '..', 'template', 'spaces', 'agency')), 'ui', 'kit.tsx'))).toBe(true)
   })
 })
 
@@ -146,8 +147,8 @@ describe('shell', () => {
 
   test('plist runs the installed shell on the org port', () => {
     const text = plist(parseConfig(configText({ name: 'acme', title: 'T', shell: 's/s', version: 'v0.1.0', port: 13400, supabase: '', runtime: 'local' })), '/o & r', '/bin/bun')
-    expect(text).toContain('<string>com.miso.acme</string>')
-    expect(text).toContain('<string>/o &amp; r/.miso/shell</string>')
+    expect(text).toContain('<string>com.tamari.acme</string>')
+    expect(text).toContain('<string>/o &amp; r/.tamari/shell</string>')
     expect(text).toContain('<string>13400</string>')
   })
 })

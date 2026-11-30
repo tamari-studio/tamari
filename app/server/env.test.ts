@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { withEnv } from './env'
 
 test('each call sees its own env, and undefined masks a key', async () => {
-  process.env.MISO_ENV_TEST_BASE = 'base'
+  process.env.TAMARI_ENV_TEST_BASE = 'base'
   const seen: Record<string, unknown> = {}
   await Promise.all([
     withEnv({ TOKEN: 'a' }, async () => {
@@ -13,14 +13,14 @@ test('each call sees its own env, and undefined masks a key', async () => {
       await Bun.sleep(1)
       seen.b = process.env.TOKEN
     }),
-    withEnv({ MISO_ENV_TEST_BASE: undefined }, async () => {
-      seen.masked = process.env.MISO_ENV_TEST_BASE
-      seen.maskedIn = 'MISO_ENV_TEST_BASE' in process.env
+    withEnv({ TAMARI_ENV_TEST_BASE: undefined }, async () => {
+      seen.masked = process.env.TAMARI_ENV_TEST_BASE
+      seen.maskedIn = 'TAMARI_ENV_TEST_BASE' in process.env
     })
   ])
   expect(seen).toEqual({ a: 'a', b: 'b', masked: undefined, maskedIn: false })
   expect(process.env.TOKEN).toBeUndefined()
-  expect(process.env.MISO_ENV_TEST_BASE).toBe('base')
+  expect(process.env.TAMARI_ENV_TEST_BASE).toBe('base')
 })
 
 test('still isolates calls after process.env was replaced wholesale', async () => {
@@ -51,7 +51,7 @@ test('inside a scope, only allowlisted keys read through from the real env', asy
   process.env.SOME_SECRET = 'deploy-secret'
   process.env.SUPABASE_URL = 'https://proj.supabase.co'
   process.env.NODE_ENV = 'production'
-  process.env.MISO_CALLER_TIER = 'admin'
+  process.env.TAMARI_CALLER_TIER = 'admin'
   try {
     const seen = await withEnv({}, async () => ({
       secret: process.env.SOME_SECRET,
@@ -63,7 +63,7 @@ test('inside a scope, only allowlisted keys read through from the real env', asy
       urlIn: 'SUPABASE_URL' in process.env,
       urlListed: Object.keys(process.env).includes('SUPABASE_URL'),
       nodeEnv: process.env.NODE_ENV,
-      tier: process.env.MISO_CALLER_TIER
+      tier: process.env.TAMARI_CALLER_TIER
     }))
     expect(seen).toEqual({
       secret: undefined,
@@ -79,13 +79,13 @@ test('inside a scope, only allowlisted keys read through from the real env', asy
     })
     // A scope value still wins, and a masked allowlisted key stays masked.
     expect(await withEnv({ SOME_SECRET: 'scoped', SUPABASE_URL: undefined }, async () => [process.env.SOME_SECRET, process.env.SUPABASE_URL])).toEqual(['scoped', undefined])
-    expect(await withEnv({ MISO_CALLER_TIER: undefined }, async () => process.env.MISO_CALLER_TIER)).toBeUndefined()
+    expect(await withEnv({ TAMARI_CALLER_TIER: undefined }, async () => process.env.TAMARI_CALLER_TIER)).toBeUndefined()
     // Outside a scope, everything reads through as before.
     expect(process.env.SOME_SECRET).toBe('deploy-secret')
-    expect(process.env.MISO_CALLER_TIER).toBe('admin')
+    expect(process.env.TAMARI_CALLER_TIER).toBe('admin')
     expect('SOME_SECRET' in process.env).toBe(true)
   } finally {
-    for (const key of ['SOME_SECRET', 'SUPABASE_URL', 'NODE_ENV', 'MISO_CALLER_TIER']) {
+    for (const key of ['SOME_SECRET', 'SUPABASE_URL', 'NODE_ENV', 'TAMARI_CALLER_TIER']) {
       if (saved[key] === undefined) delete process.env[key]
       else process.env[key] = saved[key]
     }

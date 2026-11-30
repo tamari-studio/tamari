@@ -4,13 +4,16 @@ Instructions for coding agents that build spaces or change the shell. `README.md
 Tamari is; `docs/spaces.md` explains how spaces, views, widgets and server functions work. Read it
 before you build a space.
 
-The product is called Tamari; it was called miso. The `miso` command, the `.miso/` folders, the
-`@miso/*` packages, `MISO_*` variables, the `miso` schema and the `miso` space folder keep the old
-name.
+The product is called Tamari; it was called miso. Everything is called Tamari now: the command is
+`tamari`, the space folders are `.tamari/`, the config is `tamari.yaml`, the packages are `@tamari/*`
+and the variables are `TAMARI_*`. The old names (the `miso` command, `.miso/`, `miso.yaml`, `@miso/*`
+and `MISO_*`) are still accepted as fallbacks for org repos on older layouts, so don't remove them.
+The Postgres schema `miso` and the `miso_service` role keep the old name, because a migration only
+adds and never renames. So does the space id `miso`.
 
 ## Rules
 
-- Build features as spaces: views, widgets and `*.server.ts` files in `workspaces/<space>/.miso/`.
+- Build features as spaces: views, widgets and `*.server.ts` files in `workspaces/<space>/.tamari/`.
   Change `app/` only for the shell itself (sidebar, tabs, grid, pages, build, API).
 - Put data access in server functions, never in view code, so the browser never sees secrets.
   Validate every argument a server function gets, because it comes from the browser.
@@ -24,14 +27,14 @@ name.
 
 ## Design of views and widgets
 
-Before you write or change a view, widget or `.miso/ui/` file, read `docs/space-design.md`. It has
+Before you write or change a view, widget or `.tamari/ui/` file, read `docs/space-design.md`. It has
 the reasons, the colour table, states, words and the review to do before you call it done. The
 rules that always apply:
 
 - Tailwind with the theme tokens (`bg-background`, `text-muted-foreground`, `bg-primary`, …). No
   custom CSS, no `@apply`, no `dark:` overrides in your own code. `style={{}}` only for computed
   values.
-- Start from the kit in `.miso/ui/kit.tsx` (copy it from `template/spaces/<any>/.miso/ui/`):
+- Start from the kit in `.tamari/ui/kit.tsx` (copy it from `template/spaces/<any>/.tamari/ui/`):
   `Page`, `Button`, `Field`, `Badge`, `Empty`, `Problem`, `Tile`. Space code can't import `app/`.
 - Icons from `@tabler/icons-react` only, with `stroke={1.75}` at 12 to 16 px and `1.5` above.
 - Sentence case. `text-sm` for UI, `font-medium` for emphasis, no other weights. `font-mono` only

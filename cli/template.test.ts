@@ -1,7 +1,7 @@
-// The starter templates (template/spaces/, template/vault-starters/) and `miso template`.
+// The starter templates (template/spaces/, template/vault-starters/) and `tamari template`.
 //
 // The templates are not in spaces.json, so the build never sees them, and `bun test` does not look
-// inside dot folders such as `.miso`. This file is what puts them under `bun run test`: it runs
+// inside dot folders such as `.tamari`. This file is what puts them under `bun run test`: it runs
 // each template's own tests, type-checks them (template/tsconfig.json), and installs each one into
 // a temporary folder to check its shape the way the shell reads a space.
 import { describe, expect, test } from 'bun:test'
@@ -11,6 +11,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { scanSource } from '../app/build/data-map'
 import { serverExports } from '../app/build/plugins'
 import { scanCatalog } from '../app/lib/catalog'
+import { spaceDirName as sd } from '../app/lib/space-dir'
 import { configText } from './org'
 import { addTemplate, findTarget, freeName, listTemplates, main, slugify, starterNotes, TEMPLATES, type Target } from './template'
 
@@ -23,7 +24,7 @@ const SHARED = ['lib/check.ts', 'lib/check.test.ts', 'lib/rows.ts', 'lib/rows.te
 const COMMENT = 'The spaces this app shows.'
 
 // Each template's own tests, registered here so they run with this file.
-const templateTests = [...new Bun.Glob('spaces/*/.miso/**/*.test.ts').scanSync({ cwd: TEMPLATES, dot: true })].sort()
+const templateTests = [...new Bun.Glob('spaces/*/{.tamari,.miso}/**/*.test.ts').scanSync({ cwd: TEMPLATES, dot: true })].sort()
 for (const file of templateTests) await import(join(TEMPLATES, file))
 
 function walk(dir: string, rel = ''): string[] {
@@ -35,10 +36,10 @@ function walk(dir: string, rel = ''): string[] {
 
 /** A new clone: one space, spaces.json with its comment. */
 function clone(): Target {
-  const root = mkdtempSync(join(tmpdir(), 'miso-template-'))
-  mkdirSync(join(root, 'workspaces', 'miso', '.miso', 'views'), { recursive: true })
-  writeFileSync(join(root, 'workspaces', 'miso', '.miso', 'views', 'home.tsx'), 'export default function Home() { return null }\n')
-  writeFileSync(join(root, 'spaces.json'), `${JSON.stringify({ $comment: COMMENT, spaces: [{ folder: 'miso', id: 'miso', slug: 'miso' }] }, null, 2)}\n`)
+  const root = mkdtempSync(join(tmpdir(), 'tamari-template-'))
+  mkdirSync(join(root, 'workspaces', 'tamari', '.tamari', 'views'), { recursive: true })
+  writeFileSync(join(root, 'workspaces', 'tamari', '.tamari', 'views', 'home.tsx'), 'export default function Home() { return null }\n')
+  writeFileSync(join(root, 'spaces.json'), `${JSON.stringify({ $comment: COMMENT, spaces: [{ folder: 'tamari', id: 'miso', slug: 'tamari' }] }, null, 2)}\n`)
   return findTarget(root)
 }
 
@@ -62,7 +63,7 @@ describe('the templates', () => {
   test('they type-check, and the check sees every template', () => {
     const tsc = (...args: string[]) => Bun.spawnSync([process.execPath, 'x', 'tsc', '--noEmit', '-p', 'template', ...args], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' })
     const listed = tsc('--listFilesOnly').stdout.toString()
-    for (const type of TYPES) for (const part of ['lib', 'ui', 'views', 'widgets']) expect(listed).toContain(`/template/spaces/${type}/.miso/${part}/`)
+    for (const type of TYPES) for (const part of ['lib', 'ui', 'views', 'widgets']) expect(listed).toContain(`/template/spaces/${type}/${sd(join(TEMPLATES, 'spaces', type))}/${part}/`)
     const run = tsc()
     expect(run.stdout.toString() + run.stderr.toString()).toBe('')
     expect(run.exitCode).toBe(0)
@@ -70,7 +71,7 @@ describe('the templates', () => {
 
   test('the shared files are the same in every template', () => {
     for (const file of SHARED) {
-      const texts = TYPES.map(type => readFileSync(join(TEMPLATES, 'spaces', type, '.miso', file), 'utf8'))
+      const texts = TYPES.map(type => readFileSync(join(TEMPLATES, 'spaces', type, sd(join(TEMPLATES, 'spaces', type)), file), 'utf8'))
       expect({ file, same: texts.every(text => text === texts[0]) }).toEqual({ file, same: true })
     }
   })
@@ -89,18 +90,18 @@ describe('the templates', () => {
 describe.each(TYPES)('the %s template, installed', type => {
   const target = clone()
   const added = addTemplate(type, target)
-  const miso = join(target.spacesDir, type, '.miso')
-  const sources = walk(miso).filter(f => /\.tsx?$/.test(f))
-  const read = (file: string) => readFileSync(join(miso, file), 'utf8')
+  const code = join(target.spacesDir, type, sd(join(TEMPLATES, 'spaces', type)))
+  const sources = walk(code).filter(f => /\.tsx?$/.test(f))
+  const read = (file: string) => readFileSync(join(code, file), 'utf8')
 
   test('is a copy of the space plus one entry in spaces.json', () => {
     // The address is the space's name; the folder and id stay the type.
     const slug = slugify(listTemplates().find(t => t.type === type)!.space)
     expect(added).toMatchObject({ folder: type, id: type, slug })
-    expect(spacesOf(target)).toEqual({ $comment: COMMENT, spaces: [{ folder: 'miso', id: 'miso', slug: 'miso' }, { folder: type, id: type, slug }] })
+    expect(spacesOf(target)).toEqual({ $comment: COMMENT, spaces: [{ folder: 'tamari', id: 'miso', slug: 'tamari' }, { folder: type, id: type, slug }] })
     expect(readFileSync(target.file, 'utf8').endsWith('}\n')).toBe(true)
     expect(existsSync(join(target.spacesDir, type, 'template.json'))).toBe(false)
-    expect(walk(miso).sort()).toEqual(walk(join(TEMPLATES, 'spaces', type, '.miso')).sort())
+    expect(walk(code).sort()).toEqual(walk(join(TEMPLATES, 'spaces', type, sd(join(TEMPLATES, 'spaces', type)))).sort())
   })
 
   test('the shell reads it as a space with a name, a view and a widget', () => {
@@ -133,14 +134,14 @@ describe.each(TYPES)('the %s template, installed', type => {
     expect(servers.length).toBeGreaterThanOrEqual(1)
     for (const file of servers) {
       const source = read(file)
-      const names = serverExports(join(miso, file))
+      const names = serverExports(join(code, file))
       expect(names.length).toBeGreaterThanOrEqual(4)
       for (const name of names) expect({ file, name, async: new RegExp(`export async function ${name}\\(`).test(source) }).toEqual({ file, name, async: true })
       // Nobody signed in, nothing happens.
       expect({ file, guarded: source.split('requireCaller()').length - 1 }).toEqual({ file, guarded: names.length })
     }
     for (const file of sources.filter(f => !f.endsWith('.server.ts'))) {
-      expect({ file, server: /from '@miso\/(store|caller)'/.test(read(file)) }).toEqual({ file, server: false })
+      expect({ file, server: /from '@(tamari|miso)\/(store|caller)'/.test(read(file)) }).toEqual({ file, server: false })
     }
   })
 
@@ -153,44 +154,44 @@ describe.each(TYPES)('the %s template, installed', type => {
   })
 
   test('it works on its own: imports stay inside the space or are packages the shell has', () => {
-    const allowed = new Set(['react', '@tabler/icons-react', '@miso/store', '@miso/caller', 'bun:test'])
-    expect(existsSync(join(miso, 'package.json'))).toBe(false)
+    const allowed = new Set(['react', '@tabler/icons-react', '@tamari/store', '@tamari/caller', '@miso/store', '@miso/caller', 'bun:test'])
+    expect(existsSync(join(code, 'package.json'))).toBe(false)
     for (const file of sources) {
       for (const [, spec] of read(file).matchAll(/from '([^']+)'/g)) {
         if (!spec!.startsWith('.')) expect({ file, spec, allowed: allowed.has(spec!) }).toEqual({ file, spec, allowed: true })
-        else expect({ file, spec, inside: !relative(miso, resolve(dirname(join(miso, file)), spec!)).startsWith('..') }).toEqual({ file, spec, inside: true })
+        else expect({ file, spec, inside: !relative(code, resolve(dirname(join(code, file)), spec!)).startsWith('..') }).toEqual({ file, spec, inside: true })
       }
     }
   })
 })
 
-describe('miso template add', () => {
-  test('works in an org repo, where the spaces are in .miso/spaces', () => {
-    const root = mkdtempSync(join(tmpdir(), 'miso-template-org-'))
-    mkdirSync(join(root, '.miso', 'spaces'), { recursive: true })
-    writeFileSync(join(root, '.miso', 'miso.yaml'), configText({ name: 'acme', title: 'Acme', shell: 'tamari-studio/tamari', version: 'v0.1.0', port: 13400, supabase: '', runtime: 'vercel' }))
-    expect(() => findTarget(root)).toThrow('miso install')
-    writeFileSync(join(root, '.miso', 'spaces', 'spaces.json'), JSON.stringify({ spaces: [] }))
+describe('tamari template add', () => {
+  test('works in an org repo, where the spaces are in .tamari/spaces', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tamari-template-org-'))
+    mkdirSync(join(root, '.tamari', 'spaces'), { recursive: true })
+    writeFileSync(join(root, '.tamari', 'tamari.yaml'), configText({ name: 'acme', title: 'Acme', shell: 'tamari-studio/tamari', version: 'v0.1.0', port: 13400, supabase: '', runtime: 'vercel' }))
+    expect(() => findTarget(root)).toThrow('tamari install')
+    writeFileSync(join(root, '.tamari', 'spaces', 'spaces.json'), JSON.stringify({ spaces: [] }))
     mkdirSync(join(root, 'docs'))
     const lines: string[] = []
     main(['add', 'agency'], join(root, 'docs'), line => lines.push(line))
-    expect(existsSync(join(root, '.miso', 'spaces', 'agency', '.miso', 'views'))).toBe(true)
-    expect(JSON.parse(readFileSync(join(root, '.miso', 'spaces', 'spaces.json'), 'utf8'))).toEqual({ spaces: [{ folder: 'agency', id: 'agency', slug: 'clients' }] })
-    expect(lines.join('\n')).toContain('Added the Clients space (Agency template) as .miso/spaces/agency, and listed it in .miso/spaces/spaces.json (id agency, address /clients).\nNext: commit .miso/spaces and push.')
+    expect(existsSync(join(root, '.tamari', 'spaces', 'agency', sd(join(TEMPLATES, 'spaces', 'agency')), 'views'))).toBe(true)
+    expect(JSON.parse(readFileSync(join(root, '.tamari', 'spaces', 'spaces.json'), 'utf8'))).toEqual({ spaces: [{ folder: 'agency', id: 'agency', slug: 'clients' }] })
+    expect(lines.join('\n')).toContain('Added the Clients space (Agency template) as .tamari/spaces/agency, and listed it in .tamari/spaces/spaces.json (id agency, address /clients).\nNext: commit .tamari/spaces and push.')
   })
 
   test('outside an install it says where to run it', () => {
-    expect(() => findTarget(mkdtempSync(join(tmpdir(), 'miso-nowhere-')))).toThrow('No miso install')
+    expect(() => findTarget(mkdtempSync(join(tmpdir(), 'tamari-nowhere-')))).toThrow('No Tamari install')
   })
 
   test('never overwrites a space folder, and changes nothing when it refuses', () => {
     const target = clone()
     addTemplate('agency', target)
     const before = readFileSync(target.file, 'utf8')
-    writeFileSync(join(target.spacesDir, 'agency', '.miso', 'views', 'mine.tsx'), 'export default () => null\n')
+    writeFileSync(join(target.spacesDir, 'agency', sd(join(TEMPLATES, 'spaces', 'agency')), 'views', 'mine.tsx'), 'export default () => null\n')
     expect(() => addTemplate('agency', target)).toThrow('already a space folder "agency"')
     expect(readFileSync(target.file, 'utf8')).toBe(before)
-    expect(existsSync(join(target.spacesDir, 'agency', '.miso', 'views', 'mine.tsx'))).toBe(true)
+    expect(existsSync(join(target.spacesDir, 'agency', sd(join(TEMPLATES, 'spaces', 'agency')), 'views', 'mine.tsx'))).toBe(true)
     // A folder that is listed but not on disk counts too.
     const listed = clone()
     writeFileSync(listed.file, JSON.stringify({ spaces: [{ folder: 'agency', id: 'a', slug: 'a' }] }))
@@ -201,7 +202,7 @@ describe('miso template add', () => {
     const target = clone()
     addTemplate('agency', target)
     expect(addTemplate('agency', target, { as: 'key-accounts' })).toMatchObject({ folder: 'key-accounts', id: 'key-accounts', slug: 'key-accounts' })
-    expect(spacesOf(target).spaces.map(s => s.folder)).toEqual(['miso', 'agency', 'key-accounts'])
+    expect(spacesOf(target).spaces.map(s => s.folder)).toEqual(['tamari', 'agency', 'key-accounts'])
   })
 
   test('the id and the address are new: not one another space has, or had before', () => {
@@ -221,9 +222,9 @@ describe('miso template add', () => {
   test('refuses names that are not a plain folder name, or a page of the app', () => {
     const target = clone()
     for (const type of ['../vault', 'agency/..', '.', '', 'Agency', 'nope']) expect(() => addTemplate(type, target)).toThrow('No starter template')
-    for (const as of ['../x', 'a/b', '.miso', 'Clients', '']) expect(() => addTemplate('agency', target, { as })).toThrow('--as must be a folder name')
+    for (const as of ['../x', 'a/b', '.tamari', 'Clients', '']) expect(() => addTemplate('agency', target, { as })).toThrow('--as must be a folder name')
     expect(() => addTemplate('agency', target, { as: 'settings' })).toThrow('page of the app')
-    expect(readdirSync(target.spacesDir)).toEqual(['miso'])
+    expect(readdirSync(target.spacesDir)).toEqual(['tamari'])
     expect(() => main(['add'], target.root, () => {})).toThrow('usage')
     expect(() => main(['add', 'agency', '--as'], target.root, () => {})).toThrow('--as needs a value')
   })
@@ -265,7 +266,7 @@ describe('vault starters', () => {
   })
 
   test('--vault copies the notes into a vault and keeps a note that is already there', () => {
-    const vault = mkdtempSync(join(tmpdir(), 'miso-vault-'))
+    const vault = mkdtempSync(join(tmpdir(), 'tamari-vault-'))
     const notes = starterNotes('agency')
     mkdirSync(dirname(join(vault, notes[0]!)), { recursive: true })
     writeFileSync(join(vault, notes[0]!), 'mine\n')
@@ -278,6 +279,6 @@ describe('vault starters', () => {
   test('a --vault that is not a folder stops before the space is copied', () => {
     const target = clone()
     expect(() => addTemplate('agency', target, { vault: join(target.root, 'no-such-vault') })).toThrow('is not a folder')
-    expect(readdirSync(target.spacesDir)).toEqual(['miso'])
+    expect(readdirSync(target.spacesDir)).toEqual(['tamari'])
   })
 })

@@ -43,6 +43,7 @@ import { FeedbackDialog } from './FeedbackDialog'
 import { NewSubspaceDialog } from './NewSubspaceDialog'
 import { SamplesDialog, useBrowseTemplates } from './SamplePicker'
 import { childrenOf, inSidebarOrder, topLevel } from '../lib/subspaces'
+import { getStored } from '../../lib/legacy'
 import { Logo } from './Logo'
 
 export function SpaceIcon({ space }: { space: Space }) {
@@ -116,13 +117,13 @@ function NavRow({
   )
 }
 
-const COLLAPSED_KEY = 'miso:sidebar-collapsed'
+const COLLAPSED_KEY = 'tamari:sidebar-collapsed'
 // The spaces whose subspaces are unfolded, per browser.
-const UNFOLDED_KEY = 'miso:sidebar-unfolded'
+const UNFOLDED_KEY = 'tamari:sidebar-unfolded'
 
 function initiallyUnfolded(): Set<string> {
   try {
-    const ids: unknown = JSON.parse(localStorage.getItem(UNFOLDED_KEY) ?? '[]')
+    const ids: unknown = JSON.parse(getStored(localStorage, UNFOLDED_KEY) ?? '[]')
     return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [])
   } catch {
     return new Set()
@@ -131,7 +132,7 @@ function initiallyUnfolded(): Set<string> {
 
 function initiallyCollapsed(): boolean {
   try {
-    return localStorage.getItem(COLLAPSED_KEY) === '1'
+    return getStored(localStorage, COLLAPSED_KEY) === '1'
   } catch {
     return false
   }

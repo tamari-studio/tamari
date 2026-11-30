@@ -24,6 +24,9 @@ const row: ProposalRow = {
   reviewed_commit: 'b'.repeat(40),
   decided_by: null,
   reason: null,
+  reason_code: null,
+  origin: 'agent',
+  evidence: ['usage: Acme had 40 opens'],
   created_at: '2026-11-24T10:00:00Z',
   decided_at: null
 }
@@ -72,7 +75,7 @@ test('the list maps rows for the page, with the author by name', async () => {
   const res = await appFor(mo, 'member').request('/api/proposals')
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual([
-    expect.objectContaining({ id: row.id, kind: 'change', spaceName: 'Acme', author: 'Mo Member', mine: true, status: 'open', summary: 'Better home' })
+    expect.objectContaining({ id: row.id, kind: 'change', spaceName: 'Acme', author: 'Mo Member', mine: true, status: 'open', summary: 'Better home', reasonCode: null, origin: 'agent', evidence: ['usage: Acme had 40 opens'] })
   ])
 })
 

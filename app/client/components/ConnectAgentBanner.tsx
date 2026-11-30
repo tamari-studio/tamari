@@ -4,7 +4,7 @@
 // connecting isn't set up, or on Settings itself.
 import { IconCheck, IconX } from '@tabler/icons-react'
 import { useState } from 'react'
-import { APP_NAME } from '../../lib/brand'
+import { mcpServerName } from '../../lib/brand'
 import { useMe, useOrgSettings } from '../lib/queries'
 import { navigate, useRoute } from '../lib/router'
 import { Badge } from '../ui/badge'
@@ -51,7 +51,7 @@ export function ConnectAgentBanner() {
       </div>
       {/* What it looks like once connected: a picture, so screen readers skip it. */}
       <div aria-hidden className="flex flex-col gap-1 rounded-lg border bg-muted/50 p-2.5 font-mono text-xs text-muted-foreground">
-        <p className="break-words">$ claude mcp add --transport http {APP_NAME.toLowerCase()} …</p>
+        <p className="break-words">$ claude mcp add --transport http {mcpServerName()} …</p>
         <p className="text-foreground">&gt; whoami</p>
         <p className="flex min-w-0 items-start gap-1 text-foreground">
           <IconCheck size={12} stroke={1.75} className="mt-0.5 shrink-0 text-success" />

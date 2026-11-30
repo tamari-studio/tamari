@@ -2,6 +2,7 @@
 // that posts devalue-encoded arguments to the hosted API, as the signed-in
 // person, in the context of the space displaying the applet (session.ts).
 import { parse, stringify } from 'devalue'
+import { readHeader } from '../../lib/legacy'
 import { accessToken, displayingSpace } from './session'
 
 // How long to wait before the one retry of a refused borrow. Tests set it to 0.
@@ -13,14 +14,14 @@ export function rpc(folder: string, moduleKey: string, name: string) {
     const headers: Record<string, string> = { 'Content-Type': 'text/plain' }
     if (token) headers.Authorization = `Bearer ${token}`
     const space = displayingSpace(folder)
-    if (space) headers['x-miso-space'] = space
+    if (space) headers['x-tamari-space'] = space
     const path = [folder, ...moduleKey.split('/'), name].map(encodeURIComponent).join('/')
     const body = stringify(args)
     const post = () => fetch(`/api/rpc/${path}`, { method: 'POST', headers, body })
     let res = await post()
     // A view from another folder may borrow this space only once its tab is
     // saved; a tab opened a moment ago may still be on its way (borrow.ts).
-    if (res.status === 404 && res.headers.get('x-miso-borrow') === 'refused') {
+    if (res.status === 404 && readHeader(name => res.headers.get(name), 'borrow') === 'refused') {
       await new Promise(resolve => setTimeout(resolve, borrowRetry.delayMs))
       res = await post()
     }

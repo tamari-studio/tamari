@@ -1,5 +1,5 @@
 // The app's theme (font, color, radius), one for the whole organisation (Settings → Organisation):
-// the same presets as miso's lib/themes.ts, applied as CSS variables on <html>.
+// the same presets as Tamari's lib/themes.ts, applied as CSS variables on <html>.
 import type { SpaceTheme } from '../../lib/types'
 
 const FONTS: Record<string, { sans: string; mono: string; query?: string }> = {

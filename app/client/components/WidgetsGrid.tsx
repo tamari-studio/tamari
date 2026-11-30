@@ -41,6 +41,7 @@ import {
 } from '../ui/dropdown-menu'
 import { cn } from '../ui/utils'
 import { Applet } from './Applet'
+import { getStored } from '../../lib/legacy'
 import { useConfirm } from './ConfirmDialog'
 
 const GAP = 8
@@ -52,11 +53,11 @@ const PHONE_CELL = 88
 
 // How many columns you look at is a per-browser view setting; where widgets
 // sit is shared.
-const columnsKey = (spaceId: string) => `miso.widget-columns.${spaceId}`
+const columnsKey = (spaceId: string) => `tamari.widget-columns.${spaceId}`
 function readColumns(spaceId: string): Columns {
   let saved = 0
   try {
-    saved = Number(localStorage.getItem(columnsKey(spaceId)))
+    saved = Number(getStored(localStorage, columnsKey(spaceId)))
   } catch {
     // Private mode or storage blocked: the default width.
   }

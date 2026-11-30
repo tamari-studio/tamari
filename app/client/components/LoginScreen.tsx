@@ -2,7 +2,7 @@
 import { IconBrandGoogle, IconMail } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { codeError, googleEnabled, sendError, signInCode } from '../lib/sign-in'
+import { codeError, googleEnabled, googleQueryParams, sendError, signInCode, signInDomain } from '../lib/sign-in'
 import { getSupabase } from '../runtime/session'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -23,6 +23,7 @@ export function LoginScreen({ notice, supabaseUrl, publishableKey }: { notice?: 
     staleTime: Infinity,
     retry: false
   }).data === true
+  const domain = useQuery({ queryKey: ['sign-in-domain'], queryFn: signInDomain, staleTime: Infinity, retry: false, enabled: google }).data
 
   // One email carries both a code and a link (the templates in supabase/templates); either signs in.
   async function send(to: string) {
@@ -38,7 +39,7 @@ export function LoginScreen({ notice, supabaseUrl, publishableKey }: { notice?: 
   }
 
   return (
-    <div className="miso-brand-ground flex min-h-dvh items-center justify-center p-4">
+    <div className="tamari-brand-ground flex min-h-dvh items-center justify-center p-4">
       <div className="flex w-full max-w-sm flex-col gap-5 rounded-2xl bg-background p-7 shadow-2xl">
         <div className="flex flex-col gap-1">
           <h1 className="text-lg">
@@ -53,7 +54,7 @@ export function LoginScreen({ notice, supabaseUrl, publishableKey }: { notice?: 
             setError(null)
             const { error } = await getSupabase().auth.signInWithOAuth({
               provider: 'google',
-              options: { redirectTo, queryParams: { prompt: 'select_account' } }
+              options: { redirectTo, queryParams: googleQueryParams(domain) }
             })
             if (error) setError(error.message)
           }}

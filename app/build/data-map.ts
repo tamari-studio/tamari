@@ -9,7 +9,7 @@
 // (e.g. `data` in spaces.json) if the map drifts from what spaces really use.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { misoDir } from '../lib/catalog'
+import { tamariDir } from '../lib/catalog'
 import { isReservedEnvKey } from '../lib/connectors'
 import type { Catalog, DataSourceKind, DataUse } from '../lib/types'
 import { sourceDirs } from './space-files'
@@ -60,7 +60,7 @@ export function scanDataMap(root: string, catalog: Catalog): DataUse[] {
     if (applet && applets.has(applet)) use.seen.add(applet)
   }
   for (const { folder } of catalog.spaces) {
-    const base = misoDir(root, folder)
+    const base = tamariDir(root, folder)
     for (const path of sourceDirs(root, folder).flatMap(sourceFiles)) {
       const [dir, file, ...deeper] = relative(base, path).split('/')
       const kind = dir === 'views' ? 'view' : dir === 'widgets' ? 'widget' : null

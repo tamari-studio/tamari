@@ -20,7 +20,7 @@ export type ProposalRouteOptions = {
 }
 
 const DECIDERS = 'Only admins and owners decide proposals.'
-const COLUMNS = 'id, kind, space_id, draft_space_id, draft_folder, summary, visibility, author, author_line, status, base_commit, reviewed_commit, decided_by, reason, created_at, decided_at'
+const COLUMNS = 'id, kind, space_id, draft_space_id, draft_folder, summary, visibility, author, author_line, status, base_commit, reviewed_commit, decided_by, reason, reason_code, origin, evidence, created_at, decided_at'
 
 // "Name <email>" → "Name".
 const authorName = (line: string) => line.replace(/\s*<[^>]*>\s*$/, '').trim() || line
@@ -38,6 +38,9 @@ export function toProposal(row: ProposalRow, catalog: Catalog, meId: string): Pr
     mine: row.author === meId,
     status: row.status,
     reason: row.reason,
+    reasonCode: row.reason_code ?? null,
+    origin: row.origin ?? 'person',
+    evidence: row.evidence ?? null,
     createdAt: row.created_at,
     decidedAt: row.decided_at
   }
@@ -77,8 +80,8 @@ export function registerProposalRoutes(app: Hono<AuthEnv>, options: ProposalRout
   app.post('/api/proposals/:id/reject', async c => {
     const user = c.get('user')
     await decider(user)
-    const body = (await c.req.json<unknown>().catch(() => null)) as { reason?: unknown } | null
-    const row = await rejectProposal(await flow(), { id: c.req.param('id'), adminId: user.id, reason: body?.reason })
+    const body = (await c.req.json<unknown>().catch(() => null)) as { reason?: unknown; reasonCode?: unknown } | null
+    const row = await rejectProposal(await flow(), { id: c.req.param('id'), adminId: user.id, reason: body?.reason, reasonCode: body?.reasonCode })
     return c.json(toProposal(row, catalog, user.id))
   })
 

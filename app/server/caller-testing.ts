@@ -1,8 +1,9 @@
-// Test helper: the @miso/caller functions as space code sees them. The real package from the
+// Test helper: the @tamari/caller functions as space code sees them. The real package from the
 // spaces checkout when it has one; otherwise a mirror of it, so these tests also run against
 // spaces that predate the package.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { readEnv } from '../lib/legacy'
 import { APP_ROOT } from '../lib/roots'
 import { CALLER_EMAIL_ENV, CALLER_ID_ENV } from './caller'
 
@@ -24,7 +25,7 @@ export type CallerModule = {
   requireCaller(): { email: string; id: string }
 }
 
-const read = (key: string) => process.env[key] || null
+const read = (key: string) => readEnv(key) ?? null
 
 export const callerMirror: CallerModule = {
   CALLER_EMAIL_ENV,

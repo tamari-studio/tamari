@@ -88,4 +88,4 @@ Every function starts with `requireCaller()`. Every argument comes from the brow
 
 Roles per person, comments on ideas, a vote limit per person, resourcing charts (headcount by function, spend by phase), a critical-path chain, dependencies between phases, fiscal calendars (quarters are plain calendar quarters), printing or slide export, scheduled reminders, importing from other trackers, and a screen for earlier versions of a row (shared records already keep them).
 
-Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .miso/ui/kit.tsx and use its components.
+Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .tamari/ui/kit.tsx and use its components.

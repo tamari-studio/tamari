@@ -17,13 +17,16 @@ import { basename, dirname, join, relative } from 'node:path'
 import tailwind from 'bun-plugin-tailwind'
 import { scanCatalog } from './lib/catalog'
 import { mediaFiles } from './lib/media'
-import type { BuildManifest, Catalog, ClientConfig } from './lib/types'
+import type { BuildManifest, Catalog, ClientConfig, SpaceFunctions } from './lib/types'
 import { appletRuntimePlugin, ROOT, rootResolverPlugin } from './build/plugins'
 import { scanDataMap } from './build/data-map'
 import { markSameModules, serverFiles, sourceDirs } from './build/space-files'
 import { draftGuardPlugin } from './build/draft-guard'
+import { scanSpaceFunctions } from './build/space-functions'
+import { missingCrons } from './lib/vercel-crons'
+import { firesMoreThanDaily, parseCron } from './lib/cron'
 import { bundleInputProblems, packageGuardPlugin } from './build/package-guard'
-import { FAVICON, WORDMARK } from './lib/brand'
+import { escapeHtml, FAVICON, inlineAppName, WORDMARK } from './lib/brand'
 import { publicSupabaseUrl } from './server/supabase'
 
 const dev = process.argv.includes('--dev')
@@ -88,7 +91,7 @@ function writeGenerated(catalog: Catalog): { entries: string[]; stylesPath: stri
   }
 
   // Tailwind input: the host theme plus an explicit @source per space folder —
-  // Tailwind skips dot-directories like `.miso/` unless they're named.
+  // Tailwind skips dot-directories like `.tamari/` unless they're named.
   const vocabulary = [
     join(ROOT, 'node_modules', 'tw-animate-css', 'dist', 'tw-animate.css'),
     join(CLIENT, 'shadcn.css')
@@ -128,7 +131,7 @@ async function buildClient(catalog: Catalog, entries: string[], stylesPath: stri
     naming: { entry: '[name]-[hash].[ext]', chunk: 'chunk-[hash].[ext]', asset: '[name]-[hash].[ext]' },
     define: {
       'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production'),
-      'process.env.MISO_DEPLOY_ENV': JSON.stringify(process.env.VERCEL_ENV ?? 'local')
+      'process.env.TAMARI_DEPLOY_ENV': JSON.stringify(process.env.VERCEL_ENV ?? 'local')
     },
     plugins: [
       draftGuardPlugin(ROOT, catalog, installed),
@@ -190,7 +193,7 @@ async function buildClient(catalog: Catalog, entries: string[], stylesPath: stri
 function inlineConfig(commit: string | null, builtAt: string): ClientConfig | null {
   const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = process.env
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return null
-  return { supabaseUrl: publicSupabaseUrl(), supabasePublishableKey: SUPABASE_PUBLISHABLE_KEY, commit, builtAt }
+  return { supabaseUrl: publicSupabaseUrl(), supabasePublishableKey: SUPABASE_PUBLISHABLE_KEY, commit, builtAt, ...inlineAppName(process.env) }
 }
 
 function writeIndexHtml(mainSrc: string, css: string[], config: ClientConfig | null) {
@@ -198,12 +201,12 @@ function writeIndexHtml(mainSrc: string, css: string[], config: ClientConfig | n
   const head = [
     `<link rel="icon" href="${FAVICON}" />`,
     ...(config
-      ? [`<script id="miso-config" type="application/json">${JSON.stringify(config).replace(/</g, '\\u003c')}</script>`]
+      ? [`<script id="tamari-config" type="application/json">${JSON.stringify(config).replace(/</g, '\\u003c')}</script>`]
       : []),
     ...css.map(href => `<link rel="stylesheet" href="${href}" />`),
     `<script type="module" src="${mainSrc}"></script>`
   ].join('\n    ')
-  writeFileSync(join(DIST, 'index.html'), template.replace('<!-- miso:head -->', head).replace(/<title>[^<]*<\/title>/, `<title>${WORDMARK}</title>`))
+  writeFileSync(join(DIST, 'index.html'), template.replace('<!-- tamari:head -->', head).replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(WORDMARK)}</title>`))
 }
 
 // Each space's servable media, copied to api/_generated/files/workspaces/<folder>/, which
@@ -222,15 +225,21 @@ function copyMedia(catalog: Catalog): number {
   return count
 }
 
-async function buildServer(catalog: Catalog, commit: string | null, builtAt: string) {
+async function buildServer(catalog: Catalog, functions: SpaceFunctions, commit: string | null, builtAt: string) {
   fresh(API_GENERATED)
   copyMedia(catalog)
   // A draft's own server modules are never bundled: they don't run (server/drafts.ts), and an
-  // unchanged one runs from its live space's folder.
-  const files = catalog.spaces.filter(s => !s.draft).flatMap(s => serverFiles(ROOT, s.folder))
+  // unchanged one runs from its live space's folder. A draft has no public or cron functions at all.
+  const live = catalog.spaces.filter(s => !s.draft)
+  const files = live.flatMap(s => serverFiles(ROOT, s.folder))
+  const publicFiles = live.flatMap(s => serverFiles(ROOT, s.folder, 'public'))
+  const cronFiles = live.flatMap(s => serverFiles(ROOT, s.folder, 'cron'))
   const entry = join(GENERATED, 'server-entry.ts')
   const catalogPath = join(GENERATED, 'catalog.json')
   writeFileSync(catalogPath, JSON.stringify(catalog))
+  // Also next to the bundle, where `tamari vercel prepare` reads the crons for vercel.json.
+  const functionsPath = join(API_GENERATED, 'functions.json')
+  writeFileSync(functionsPath, JSON.stringify(functions, null, 2))
   const dataMapPath = join(GENERATED, 'data-map.json')
   writeFileSync(dataMapPath, JSON.stringify(scanDataMap(ROOT, catalog)))
   writeFileSync(
@@ -239,16 +248,33 @@ async function buildServer(catalog: Catalog, commit: string | null, builtAt: str
       `import { createApp } from ${JSON.stringify(join(ROOT, 'app', 'server', 'app.ts'))}`,
       `import catalog from ${JSON.stringify(catalogPath)}`,
       `import dataMap from ${JSON.stringify(dataMapPath)}`,
+      `import functions from ${JSON.stringify(functionsPath)}`,
+      `import { startCronScheduler } from ${JSON.stringify(join(ROOT, 'app', 'server', 'space-cron.ts'))}`,
       ``,
       `// Each space server module is its own chunk, loaded on its first call, so`,
       `// one module that can't load here (a local-only dependency) breaks only itself.`,
       `const modules = {`,
       ...files.map(f => `  ${JSON.stringify(f.key)}: () => import(${JSON.stringify(f.path)}),`),
       `}`,
+      `const publicModules = {`,
+      ...publicFiles.map(f => `  ${JSON.stringify(f.key)}: () => import(${JSON.stringify(f.path)}),`),
+      `}`,
+      `const cronModules = {`,
+      ...cronFiles.map(f => `  ${JSON.stringify(f.key)}: () => import(${JSON.stringify(f.path)}),`),
+      `}`,
       ``,
-      `export function createMisoApp(root?: string) {`,
-      `  return createApp({ catalog, dataMap, modules, commit: ${JSON.stringify(commit)}, builtAt: ${JSON.stringify(builtAt)}, root })`,
-      `}`
+      `export function createTamariApp(root?: string) {`,
+      `  return createApp({ catalog, dataMap, modules, functions, publicModules, cronModules, commit: ${JSON.stringify(commit)}, builtAt: ${JSON.stringify(builtAt)}, root })`,
+      `}`,
+      ``,
+      `// A long-running server's own cron (serve.ts --cron); on Vercel the platform calls /api/cron/*.`,
+      `export function startTamariCrons() {`,
+      `  return startCronScheduler(functions.cron, cronModules)`,
+      `}`,
+      ``,
+      `// The names before the rename, for an api/server.ts or serve.ts that still imports them.`,
+      `export const createMisoApp = createTamariApp`,
+      `export const startMisoCrons = startTamariCrons`
     ].join('\n')
   )
 
@@ -273,15 +299,16 @@ async function buildServer(catalog: Catalog, commit: string | null, builtAt: str
   if (!result.success) throw new Error(`Server build failed:\n${formatLogs(result.logs)}`)
   writeFileSync(
     join(API_GENERATED, 'server-entry.d.ts'),
-    `import type { Hono } from 'hono'\nexport declare function createMisoApp(root?: string): Hono\n`
+    `import type { Hono } from 'hono'\nexport declare function createTamariApp(root?: string): Hono\nexport declare const createMisoApp: typeof createTamariApp\nexport declare function startTamariCrons(): { stop: () => void }\nexport declare const startMisoCrons: typeof startTamariCrons\n`
   )
-  return { files: files.length, unresolved: [...unresolved] }
+  return { files: files.length, publicFiles: publicFiles.length, cronFiles: cronFiles.length, unresolved: [...unresolved] }
 }
 
 const commit = commitSha()
 const builtAt = new Date().toISOString()
 const catalog = scanCatalog(ROOT)
 markSameModules(ROOT, catalog)
+const functions = scanSpaceFunctions(ROOT, catalog)
 const { entries, stylesPath } = writeGenerated(catalog)
 const client = await buildClient(catalog, entries, stylesPath)
 writeIndexHtml(client.main, client.headCss, inlineConfig(commit, builtAt))
@@ -293,16 +320,28 @@ const manifest: BuildManifest = {
   css: client.css
 }
 writeFileSync(join(DIST, 'manifest.json'), JSON.stringify(manifest))
-const server = await buildServer(catalog, commit, builtAt)
+const server = await buildServer(catalog, functions, commit, builtAt)
 publish(DIST)
 publish(API_GENERATED)
 
 const views = catalog.applets.filter(a => a.kind === 'view').length
 const widgets = catalog.applets.length - views
 console.log(
-  `miso: built ${catalog.spaces.length} spaces, ${views} views, ${widgets} widgets, ` +
+  `tamari: built ${catalog.spaces.length} spaces, ${views} views, ${widgets} widgets, ` +
     `${server.files} server modules in ${Math.round(performance.now() - started)}ms`
 )
+if (server.publicFiles || server.cronFiles) {
+  console.log(`tamari: ${functions.public.length} public functions, ${functions.cron.length} cron functions`)
+}
+// On Vercel the platform runs the crons that vercel.json lists, which `tamari vercel prepare` writes
+// (cli/vercel.ts). A deploy without it would quietly never run a job.
+if (process.env.VERCEL && functions.cron.length) {
+  const vercel = JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8'))
+  const missing = missingCrons(vercel, functions.cron)
+  if (missing.length) console.log(`tamari: ⚠ vercel.json doesn't list these cron functions, so Vercel won't run them: ${missing.map(j => j.path).join(', ')}. \`tamari vercel prepare\` writes them.`)
+  const often = functions.cron.filter(j => firesMoreThanDaily(parseCron(j.schedule)))
+  if (often.length) console.log(`tamari: these run more than once a day, which a Vercel Hobby project refuses: ${often.map(j => `${j.path} (${j.schedule})`).join(', ')}`)
+}
 if (server.unresolved.length) {
-  console.log(`miso: left external (only works where installed): ${server.unresolved.join(', ')}`)
+  console.log(`tamari: left external (only works where installed): ${server.unresolved.join(', ')}`)
 }

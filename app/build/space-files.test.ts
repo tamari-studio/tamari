@@ -8,7 +8,7 @@ const root = mkdtempSync(join(tmpdir(), 'space-files-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 function put(rel: string) {
-  const path = join(root, 'workspaces', 'ops', '.miso', rel)
+  const path = join(root, 'workspaces', 'ops', '.tamari', rel)
   mkdirSync(join(path, '..'), { recursive: true })
   writeFileSync(path, 'export async function f() {}\n')
 }

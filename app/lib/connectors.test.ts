@@ -34,12 +34,12 @@ describe('connector reach', () => {
   })
 })
 
-test('the Supabase secret key is reserved for miso itself', () => {
+test('the Supabase secret key is reserved for Tamari itself', () => {
   expect(isReservedEnvKey('SUPABASE_SECRET_KEY')).toBe(true)
   expect(isReservedEnvKey('SUPABASE_PUBLISHABLE_KEY')).toBe(false)
 })
 
-// The same table as local miso's server/test/connectors-backend.test.ts.
+// The same table as local Tamari's server/test/connectors-backend.test.ts.
 const RESERVED_EXAMPLES = [
   // git runs whatever these name (core.fsmonitor via GIT_CONFIG_*, ssh, editor, pager)
   'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_SSH_COMMAND', 'GIT_EDITOR', 'GIT_PAGER',
@@ -60,8 +60,8 @@ const RESERVED_EXAMPLES = [
   'EDITOR', 'VISUAL', 'PAGER', 'LESSOPEN', 'LESSCLOSE',
   // Windows case variants, and anything not plain upper case
   'Path', 'Node_Options', '_LEADING_UNDERSCORE', 'lower',
-  // miso's own
-  'MISO_SPACE_ID', 'SUPABASE_SERVICE_EMAIL', 'SUPABASE_SECRET_KEY'
+  // Tamari's own
+  'TAMARI_SPACE_ID', 'SUPABASE_SERVICE_EMAIL', 'SUPABASE_SECRET_KEY'
 ]
 
 // Every name in Vault on 2026-09-28 (names only), plus the per-account Gmail env names.
@@ -101,7 +101,7 @@ describe('connectorEnv', () => {
     expect(Object.keys(connectorEnv({ kind: 'gmail', config: {} }, { ...partial, GMAIL_REFRESH_TOKEN: 'r' }))).toHaveLength(3)
   })
 
-  test('gmail env names follow the connected account, like local miso', () => {
+  test('gmail env names follow the connected account, like local Tamari', () => {
     const bag = { GMAIL_OAUTH_CLIENT_ID: 'id', GMAIL_OAUTH_CLIENT_SECRET: 's', GMAIL_REFRESH_TOKEN: 'r' }
     expect(connectorEnv({ kind: 'gmail', name: 'Inbox', config: { connectedAccount: 'asg@example.com' } }, bag)).toEqual({
       GMAIL_ASG_OAUTH_CLIENT_ID: 'id',
@@ -131,8 +131,17 @@ describe('connector status', () => {
     expect(connectorStatus({ kind: 'custom', config: { envKeys: ['A', 'B'] }, setKeys: ['A'] }).missing).toEqual(['B'])
   })
 
-  test('google drive is never shown as connected: it gives spaces nothing', () => {
-    expect(connectorStatus({ kind: 'google-drive', config: {}, setKeys: [] }).state).toBe('inactive')
+  test('a sign-in connector is connected once its refresh token is stored, and asks for a new sign-in otherwise', () => {
+    for (const kind of ['google-drive', 'google-calendar', 'airtable-oauth'] as const) {
+      expect(connectorStatus({ kind, config: {}, setKeys: ['access_token', 'refresh_token'] }).state).toBe('connected')
+      expect(connectorStatus({ kind, config: {}, setKeys: [] })).toEqual({ state: 'attention', label: 'Sign in again', missing: [] })
+      // Space code gets these through connectorToken(), never through env.
+      expect(connectorEnv({ kind, config: {} }, { refresh_token: 'rt', access_token: 'at' })).toEqual({})
+    }
+    // A signed-in mailbox holds only its refresh token; a pasted one needs all three values.
+    expect(connectorStatus({ kind: 'gmail', config: {}, setKeys: ['GMAIL_REFRESH_TOKEN'] }).state).toBe('connected')
+    expect(connectorStatus({ kind: 'gmail', config: {}, setKeys: ['GMAIL_OAUTH_CLIENT_ID', 'GMAIL_REFRESH_TOKEN'] }).state).toBe('attention')
+    expect(connectorStatus({ kind: 'gmail', config: {}, setKeys: ['GMAIL_REFRESH_TOKEN', 'access_token'] }).state).toBe('connected')
   })
 
   test('env names a connector provides, and the plain label of each stored key', () => {

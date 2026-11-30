@@ -1,7 +1,7 @@
 # Designing views and widgets
 
 How a space's views and widgets look and behave, so every space feels like part of one app. Read it
-before you write or change a file in `.miso/views/`, `.miso/widgets/` or `.miso/ui/`. The short
+before you write or change a file in `.tamari/views/`, `.tamari/widgets/` or `.tamari/ui/`. The short
 version is in `AGENTS.md` under "Design of views and widgets"; this file has the reasons and the
 judgement calls. `cli/space-design.test.ts` checks the rules a machine can check.
 
@@ -9,9 +9,9 @@ judgement calls. `cli/space-design.test.ts` checks the rules a machine can check
 
 - **Tailwind with the app's theme tokens.** No custom CSS files, no `@apply`, and no `dark:`
   colour overrides in code you write: the tokens already switch with the theme (a shadcn component
-  copied into `.miso/ui/` keeps its own). Use `style={{}}` only for computed values
+  copied into `.tamari/ui/` keeps its own). Use `style={{}}` only for computed values
   (chart geometry, a progress width, a colour that comes from the data).
-- **The kit.** Every starter template has `.miso/ui/kit.tsx` (`Page`, `Button`, `Field`,
+- **The kit.** Every starter template has `.tamari/ui/kit.tsx` (`Page`, `Button`, `Field`,
   `inputClass`, `Badge`, `Card`, `Empty`, `Problem`, `Tile`, `TileRow`, `useRows`, `cx`). Copy it
   into a new space and use it before you write your own control. Space code can't import the app's
   own components in `app/client/ui/`.
@@ -19,7 +19,7 @@ judgement calls. `cli/space-design.test.ts` checks the rules a machine can check
   icons. Set the stroke: `1.75` at 12 to 16 px, `1.5` at 18 to 24 px. Don't put an icon on every
   label; use one where it names a familiar action or helps people scan.
 - **Conditional classes** with `cx()` from the kit, never with template-literal ternaries.
-- **Runtime helpers** come from `import { focusTab, fileUrl, apiFetch, canOpen } from 'miso'`.
+- **Runtime helpers** come from `import { focusTab, fileUrl, apiFetch, canOpen } from 'tamari'`.
 
 ## Colour and surfaces
 
@@ -89,7 +89,7 @@ A widget is for a glance or one quick action. Deeper work goes in a view.
   (put padding on an inner element, because a container's units don't measure itself). For a list,
   `flex flex-col flex-wrap content-start overflow-hidden` with full-width rows shows only the rows
   that fit: the rest wrap into a column that the clip hides
-  (`workspaces/miso/.miso/ui/activity-list.tsx`).
+  (`workspaces/tamari/.tamari/ui/activity-list.tsx`).
 - Keep hover feedback on controls; the tile itself doesn't change on hover.
 
 ## Views

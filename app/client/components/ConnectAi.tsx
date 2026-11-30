@@ -6,7 +6,7 @@
 import { IconCopy, IconTerminal2, IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { APP_NAME } from '../../lib/brand'
+import { APP_NAME, mcpServerName } from '../../lib/brand'
 import { api } from '../lib/http'
 import { useMe } from '../lib/queries'
 import { toast } from '../lib/toast'
@@ -33,8 +33,7 @@ export const useAiTokens = (watch = false) =>
 // The section's address, for the banner and links: /settings#connect-ai.
 export const CONNECT_AI_ID = 'connect-ai'
 
-const serverName = APP_NAME.toLowerCase()
-const addCommand = (address: string, token: string) => `claude mcp add --transport http ${serverName} ${address} --header "Authorization: Bearer ${token}"`
+const addCommand = (address: string, token: string) => `claude mcp add --transport http ${mcpServerName()} ${address} --header "Authorization: Bearer ${token}"`
 
 /** What the person pastes into their coding agent: what this is, the command, and the check. */
 export function setupPrompt(address: string, token: string): string {
@@ -44,7 +43,7 @@ export function setupPrompt(address: string, token: string): string {
     '',
     addCommand(address, token),
     '',
-    `Then ask me to restart you or run /mcp, so the ${serverName} tools load. Call the ${serverName} whoami tool and tell me the result.`
+    `Then ask me to restart you or run /mcp, so the ${mcpServerName()} tools load. Call the ${mcpServerName()} whoami tool and tell me the result.`
   ].join('\n')
 }
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -321,7 +320,7 @@ export function ConnectAi() {
             what="Command"
             label="Command for Claude Code"
           />
-          <p>Then type /mcp in Claude Code to check that {APP_NAME.toLowerCase()} is connected.</p>
+          <p>Then type /mcp in Claude Code to check that {mcpServerName()} is connected.</p>
         </Step>
         <Step title="Claude (web, desktop and phone)">
           <p>

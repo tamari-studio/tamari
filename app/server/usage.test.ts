@@ -5,7 +5,7 @@ import type { Catalog } from '../lib/types'
 import type { UsageReport } from '../lib/usage'
 import { InputError } from './connectors'
 import { ForbiddenError } from './members'
-import { checkEvents, checkReportQuery, usageReport, type UsageStore } from './usage'
+import { checkEvents, checkReportQuery, otherSpaces, recordUsage, usageReport, type SeenSpace, type UsageRow, type UsageStore } from './usage'
 
 const catalog: Catalog = {
   spaces: [
@@ -85,6 +85,75 @@ test("drops events in spaces and views the person's tier doesn't see", () => {
   expect(checkEvents({ events: [ev('view', 'widgets', 'secret')] }, catalog, hiddenFor(catalog, owner))).toHaveLength(1)
 })
 
+const MADE = 'space-0123456789abcdef0123456789abcdef'
+// What the database holds besides spaces.json: a space made in the app, a subspace of Open, a
+// subspace of Secret, and a row with a folder this member's tier doesn't see.
+const rows: SeenSpace[] = [
+  { id: MADE, folder: null, parent_id: null },
+  { id: 'open-sub', folder: null, parent_id: 'open' },
+  { id: 'secret-sub', folder: null, parent_id: 'secret' },
+  { id: 'old-secret', folder: 'secret', parent_id: null }
+]
+function storing(readable: SeenSpace[]) {
+  const inserted: UsageRow[] = []
+  const asked: string[][] = []
+  const fake: UsageStore = {
+    insert: async r => void inserted.push(...r),
+    seen: async ids => {
+      asked.push(ids)
+      return readable.filter(s => ids.includes(s.id))
+    },
+    report: async () => {
+      throw new Error('not used')
+    }
+  }
+  return { fake, inserted, asked }
+}
+
+test("an open of a space made in the app and of a subspace is stored, next to the build's own spaces", async () => {
+  const { fake, inserted, asked } = storing(rows)
+  const body = { events: [ev('view', 'widgets', 'open'), ev('view', 'view:open/board', MADE), ev('view', 'widgets', 'open-sub'), ev('action', 'tab.open', 'open-sub')] }
+  expect(await recordUsage(fake, body, catalog, hiddenFor(catalog, member))).toBe(4)
+  expect(inserted.map(r => [r.space_id, r.target])).toEqual([['open', 'widgets'], [MADE, 'view:open/board'], ['open-sub', 'widgets'], ['open-sub', 'tab.open']])
+  // Only the ids spaces.json doesn't have are looked up, each once.
+  expect(asked).toEqual([[MADE, 'open-sub']])
+})
+
+test('a space the database has no readable row for, a hidden one and a free-text target are dropped', async () => {
+  const hidden = hiddenFor(catalog, member)
+  const { fake, inserted, asked } = storing(rows)
+  const body = {
+    events: [
+      // No row, or none this person can read (row level security).
+      ev('view', 'widgets', 'no-such-space'),
+      // A subspace of a hidden space, and a row whose folder is hidden.
+      ev('view', 'widgets', 'secret-sub'),
+      ev('view', 'widgets', 'old-secret'),
+      // Free text as a target, in a space that is fine.
+      ev('view', 'what I typed', MADE),
+      ev('view', 'view:open/nope', 'open-sub'),
+      ev('action', 'drop table', 'open-sub'),
+      // Not the shape of a space id: never sent to the database.
+      ev('view', 'widgets', "x') or true --"),
+      ev('view', 'widgets', 'a'.repeat(201))
+    ]
+  }
+  expect(await recordUsage(fake, body, catalog, hidden)).toBe(0)
+  expect(inserted).toEqual([])
+  expect(asked).toEqual([['no-such-space', 'secret-sub', 'old-secret', MADE, 'open-sub']])
+  // An owner sees the secret space, so its subspace counts.
+  expect(checkEvents({ events: [ev('view', 'widgets', 'secret-sub')] }, catalog, hiddenFor(catalog, owner), rows)).toHaveLength(1)
+})
+
+test("a batch of only the build's spaces asks the database nothing, and a bad batch is refused before it does", async () => {
+  const { fake, asked } = storing(rows)
+  await recordUsage(fake, { events: [ev('view', 'widgets', 'open'), ev('session', 'start')] }, catalog, hiddenFor(catalog, member))
+  expect(asked).toEqual([])
+  expect(otherSpaces({ events: [ev('view', 'widgets', 'open'), null, 'x', { spaceId: 7 }] }, catalog)).toEqual([])
+  await expect(recordUsage(fake, { events: Array.from({ length: 51 }, () => ev('view', 'widgets', MADE)) }, catalog, hiddenFor(catalog, member))).rejects.toThrow(InputError)
+  expect(asked).toEqual([])
+})
+
 test('refuses a body that is not a batch, or too big a batch', () => {
   expect(() => checkEvents(null, catalog, hiddenFor(catalog, member))).toThrow(InputError)
   expect(() => checkEvents({ events: 'x' }, catalog, hiddenFor(catalog, member))).toThrow(InputError)
@@ -124,6 +193,7 @@ const report = (extra: Partial<UsageReport> = {}): UsageReport => ({
 function storeWith(result: UsageReport) {
   const calls: { days: number; tz: string }[] = []
   const store: UsageStore = {
+    seen: async () => [],
     insert: async () => {},
     report: async (days, tz) => {
       calls.push({ days, tz })

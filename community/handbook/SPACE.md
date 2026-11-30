@@ -86,4 +86,4 @@ Every function starts with `requireCaller()`. Every argument comes from the brow
 
 Drafts and approval flows, comments, access rules per section, a screen for earlier versions of a page (shared records already keep them), uploading or hosting images, scheduled sync, export, translations, sections nested deeper than two levels, full-text search beyond the first 3000 characters, showing a docs site in a frame, and printing.
 
-Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .miso/ui/kit.tsx and use its components.
+Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .tamari/ui/kit.tsx and use its components.

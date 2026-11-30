@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 
 import { createApp } from './app'
+import { APP_NAME } from '../lib/brand'
 
 const saved = { url: process.env.SUPABASE_URL, pub: process.env.SUPABASE_PUBLIC_URL, key: process.env.SUPABASE_PUBLISHABLE_KEY }
 afterEach(() => {
@@ -27,4 +28,11 @@ test('the browser gets SUPABASE_PUBLIC_URL when it is set, the server keeps its 
   process.env.SUPABASE_PUBLIC_URL = 'https://tamari.example.com'
   process.env.SUPABASE_PUBLISHABLE_KEY = 'pk'
   expect((await config()).supabaseUrl).toBe('https://tamari.example.com')
+})
+
+test('the browser gets the app name, Tamari unless APP_NAME was set when the server started', async () => {
+  process.env.SUPABASE_URL = 'http://127.0.0.1:54321'
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'pk'
+  const app = createApp({ catalog: { spaces: [], applets: [] }, modules: {}, commit: null, builtAt: '' })
+  expect(((await (await app.request('/api/config')).json()) as { appName: string }).appName).toBe(APP_NAME)
 })

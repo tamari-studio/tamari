@@ -1,12 +1,13 @@
-// The hosted miso API. One Hono app, served by api/server.ts on Vercel and by
-// app/dev.ts locally. Everything it stores lives in the `miso` schema of the
-// shared Supabase project; the only thing baked in at build time is the
+// The hosted Tamari API. One Hono app, served by api/server.ts on Vercel and by
+// app/dev.ts locally. Everything it stores lives in the `miso` schema (the database schema keeps
+// its old name) of the shared Supabase project; the only thing baked in at build time is the
 // catalog of views/widgets and the server functions they call.
-import { Hono, type MiddlewareHandler } from 'hono'
+import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { existsSync } from 'node:fs'
 import { join, normalize } from 'node:path'
 import type {
   Catalog,
+  SpaceFunctions,
   ClientConfig,
   ConnectorInput,
   ConnectorPatch,
@@ -27,18 +28,21 @@ import type {
 } from '../lib/types'
 import { catalogWorkspace, hiddenFor, visibleCatalog, visibleWorkspace, type Hidden } from '../lib/access'
 import { hasAtLeast } from '../vendor/dto-core/tier'
+import { readHeader } from '../lib/legacy'
 import { MEDIA, MEDIA_TYPES } from '../lib/media'
 import { isSymbol } from '../lib/symbols'
 import { forgetVerified, requireUser, type AuthEnv, type AuthedUser } from './auth'
 import {
   BORROW_REFUSED_HEADER,
+  BORROW_REFUSED_HEADER_LEGACY,
   BorrowRefused,
   createBorrowGate,
   readCallerShows,
   type ReadCallerShows
 } from './borrow'
-import { normalizeDomain, parseDomain } from './allowed-domains'
-import { createConnector, deleteConnector, InputError, listConnectors, updateConnector } from './connectors'
+import { createConnector, deleteConnector, getConnector, InputError, invalidateConnectorEnv, listConnectors, updateConnector } from './connectors'
+import { registerConnectRoutes, type ConnectRoutesDeps } from './connectors-oauth'
+import { normalizeDomain, parseDomain, signInDomainHint } from './allowed-domains'
 import {
   listAllFeedback,
   listOwnFeedback,
@@ -56,12 +60,14 @@ import { searchRecords, supabaseToolData } from './mcp-tools'
 import { registerProposalRoutes, type ProposalRouteOptions } from './proposal-routes'
 import { FileRefusal, hasSpacesVolume } from './space-files'
 import { callServerFunction, RpcError, type ServerModules } from './rpc'
+import { registerSpaceFunctionRoutes } from './space-functions'
 import { recordUsage, supabaseUsageStore, usageReport, type UsageStore } from './usage'
 import { historyFeed, historyStoreFor } from './history'
 import { parseDepartmentName, supabaseDepartmentsStore, type DepartmentsStore } from './departments'
 import { adminsSee, createRuleCache, parseAccess, spaceAccessEntries, supabaseSpaceAccessStore, type SpaceAccessStore } from './space-access'
 import { publicSupabaseUrl, publishableKey, userClient, vaultClient, type Db } from './supabase'
 import { parseOrgName } from './org-name'
+import { APP_NAME } from '../lib/brand'
 import { mayMakeTeam, NAME_MAX, needsWelcome, parseWelcome, selectableDepartments, supabaseWelcomeStore, type WelcomeStore } from './welcome'
 import { addSamples, parseSamples, sampleImage, sampleSpaces, type SamplesOptions } from './samples'
 
@@ -70,6 +76,12 @@ export type AppOptions = {
   // The build's scan of what each space's code reads (app/build/data-map.ts).
   dataMap?: DataUse[]
   modules: ServerModules
+  // Public (`*.public.ts`) and cron (`*.cron.ts`) functions, from the build (server/space-functions.ts).
+  functions?: SpaceFunctions
+  publicModules?: ServerModules
+  cronModules?: ServerModules
+  // Test seam; the deployment's CRON_SECRET otherwise.
+  cronSecret?: () => string | undefined
   commit: string | null
   builtAt: string
   // A folder holding workspaces/<folder>/<media>, for streaming workspace media (fileUrl): the
@@ -86,13 +98,24 @@ export type AppOptions = {
   usageStore?: (user: AuthedUser) => UsageStore
   // GET /api/health's check; by default the database as the API itself reaches it.
   checkHealth?: () => Promise<void>
+  // GET /api/sign-in-domain's read of miso.allowed_domains; by default as the vault account.
+  readAllowedDomains?: () => Promise<string[]>
   // The Proposals routes: on where the spaces are a volume with git; test seams.
   proposals?: Omit<ProposalRouteOptions, 'catalog'> & { enabled?: boolean }
   // Sample spaces (server/samples.ts): on where the spaces are a volume with git; test seams.
   samples?: SamplesOptions & { enabled?: boolean }
+  // Test seams for connecting a service by signing in (server/connectors-oauth.ts).
+  connect?: Partial<Omit<ConnectRoutesDeps, 'requireUser'>>
 }
 
 export const HEALTH_TTL_MS = 5000
+export const SIGN_IN_DOMAIN_TTL_MS = 60_000
+
+async function readAllowedDomains(): Promise<string[]> {
+  const { data, error } = await (await vaultClient()).from('allowed_domains').select('domain').limit(2)
+  if (error) throw new Error(`reading allowed domains: ${error.message}`)
+  return (data ?? []).map(row => (row as { domain: string }).domain)
+}
 
 // Keys that work and a database with the shell's schema: the vault account signs in (secret and
 // publishable key) and reads miso.spaces (the schema is there).
@@ -217,7 +240,10 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     if (err instanceof ForbiddenError) return c.json({ error: err.message }, 403)
     // Said to the caller as it is (space-files.ts): what to do so it works.
     if (err instanceof FileRefusal) return c.json({ error: err.message }, 409)
-    if (err instanceof BorrowRefused) c.header(BORROW_REFUSED_HEADER, 'refused')
+    if (err instanceof BorrowRefused) {
+      c.header(BORROW_REFUSED_HEADER, 'refused')
+      c.header(BORROW_REFUSED_HEADER_LEGACY, 'refused')
+    }
     if (err instanceof RpcError) return c.text(err.message, err.status as 400)
     // The detail (Postgres, an upstream API, a space function) can name tables or quote a token: it
     // stays in the server log, and the browser gets a sentence it can act on.
@@ -231,14 +257,15 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       supabaseUrl: publicSupabaseUrl(),
       supabasePublishableKey: publishableKey(),
       commit: options.commit,
-      builtAt: options.builtAt
+      builtAt: options.builtAt,
+      appName: APP_NAME
     }
     // Fixed for a deployment (Vercel's CDN cache is per deployment): the edge answers it, and a
     // browser reuses it for five minutes.
     return c.json(config, 200, { 'Cache-Control': 'public, max-age=300, s-maxage=86400' })
   })
 
-  // Public: whether this instance can serve, for `miso update` and container health checks. Only
+  // Public: whether this instance can serve, for `tamari update` and container health checks. Only
   // ok or not: the reason goes to the server log.
   // It is public, so its answer is kept for 5 s per instance: a loop of requests costs at most one
   // database read per 5 s (callers asking at once share the one in flight).
@@ -258,6 +285,22 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     return c.json({ ok }, ok ? 200 : 503, { 'Cache-Control': 'no-store' })
   })
 
+  // Public: the Google sign-in hint (allowed-domains.ts signInDomainHint), for the sign-in page. Only
+  // the one domain anyone with an address there can sign up with, or null; never the list. Kept for a
+  // minute per instance, like /api/health, so a loop of requests costs one database read a minute.
+  // A failed read is no hint: sign-in works without it.
+  let domainHint: { at: number; domain: Promise<string | null> } | null = null
+  app.get('/api/sign-in-domain', async c => {
+    if (!domainHint || Date.now() - domainHint.at >= SIGN_IN_DOMAIN_TTL_MS) {
+      const domain = (options.readAllowedDomains ?? readAllowedDomains)().then(signInDomainHint, err => {
+        console.error('sign-in domain hint failed:', err)
+        return null
+      })
+      domainHint = { at: Date.now(), domain }
+    }
+    return c.json({ domain: await domainHint.domain }, 200, { 'Cache-Control': 'public, max-age=300' })
+  })
+
   // Public: a sample space's picture (server/samples.ts). It ships with the shell, and an <img> sends no token.
   app.get('/api/samples/:type/image', c => {
     const image = /^[a-z0-9][a-z0-9-]{0,39}$/.test(c.req.param('type')) ? sampleImage(c.req.param('type'), options.samples?.templates) : null
@@ -267,7 +310,20 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
 
   // Connect your AI (server/mcp.ts): /api/mcp takes a member's connection token, so it goes before
   // the sign-in every other route asks for; the member is then checked the same way (verifyToken).
-  registerMcp(app, { catalog, modules, hiddenOf, requireUser: options.requireUser ?? requireUser })
+  registerMcp(app, { catalog, modules, hiddenOf, rulesOf, requireUser: options.requireUser ?? requireUser })
+
+  // Connecting a service by signing in: the provider's redirect to the callback carries no
+  // Authorization header, so these go before the sign-in middleware; the others guard themselves.
+  registerConnectRoutes(app, { onSaved: invalidateConnectorEnv, ...options.connect, requireUser: options.requireUser ?? requireUser })
+  // A space's public functions (no sign-in at all) and cron functions (CRON_SECRET): both run as the
+  // space, never as a member, so they go before the sign-in too.
+  registerSpaceFunctionRoutes(app, {
+    catalog,
+    functions: options.functions ?? { public: [], cron: [] },
+    publicModules: options.publicModules ?? {},
+    cronModules: options.cronModules ?? {},
+    cronSecret: options.cronSecret
+  })
 
   app.use('/api/*', options.requireUser ?? requireUser)
 
@@ -805,7 +861,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   app.post('/api/samples', async c => {
     const user = c.get('user')
     guardAdmin(user, SAMPLES_ADMIN)
-    if (!samplesOn) throw new ForbiddenError("This install can't add spaces from the app. Add them with `miso template add`.")
+    if (!samplesOn) throw new ForbiddenError("This install can't add spaces from the app. Add them with `tamari template add`.")
     const types = parseSamples(await c.req.json<unknown>().catch(() => null), sampleSpaces(options.samples))
     const result = await addSamples(types, { name: user.name, email: user.email }, options.samples)
     if (result.status === 'put back') return c.json({ error: `The sample spaces didn't build, so nothing was added. ${result.errors}`.slice(0, 2000) }, 409)
@@ -815,9 +871,19 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
 
   // --- Connectors -------------------------------------------------------------
 
-  // Everyone sees which connectors there are (never their values); only admins
-  // and owners change them (row level security says the same).
+  // Everyone sees the shared connectors (never their values) and their own personal ones; only
+  // admins and owners create a connector by pasting values or change a shared one, and only its
+  // owner changes a personal one, which nobody else can even read (row level security,
+  // 20261130000100_connector_scope, says the same).
   const CONNECTORS_ADMIN = 'Only admins and owners can change connectors.'
+
+  async function guardConnectorChange(c: Context<AuthEnv>, id: string) {
+    const user = c.get('user')
+    if (hasAtLeast(user.tier, user.status, 'admin')) return
+    // Read as the caller: a personal row only comes back for its owner.
+    const connector = await getConnector(db(c), id)
+    if (connector?.scope !== 'personal') guardAdmin(user, CONNECTORS_ADMIN)
+  }
 
   app.get('/api/connectors', async c => c.json(await listConnectors(db(c))))
 
@@ -828,14 +894,14 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   })
 
   app.patch('/api/connectors/:id', async c => {
-    guardAdmin(c.get('user'), CONNECTORS_ADMIN)
+    await guardConnectorChange(c, c.req.param('id'))
     const patch = (await jsonBody<ConnectorPatch>(c)) as ConnectorPatch
     const connector = await updateConnector(db(c), c.req.param('id'), patch)
     return connector ? c.json(connector) : c.json({ error: 'No such connector.' }, 404)
   })
 
   app.delete('/api/connectors/:id', async c => {
-    guardAdmin(c.get('user'), CONNECTORS_ADMIN)
+    await guardConnectorChange(c, c.req.param('id'))
     const deleted = await deleteConnector(db(c), c.req.param('id'))
     return deleted ? c.json({ ok: true }) : c.json({ error: 'No such connector.' }, 404)
   })
@@ -961,7 +1027,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // --- Usage analytics ------------------------------------------------------------
 
   // Every signed-in browser reports what it opens and does, in batches (client/lib/usage.ts).
-  // Events this build doesn't know, or in spaces the sender doesn't see, are dropped.
+  // Events this build doesn't know, or in spaces the sender doesn't see (spaces.json, or a row they can read: a space made in the app, a subspace), are dropped.
   app.post('/api/usage', async c => {
     const user = c.get('user')
     const body = await c.req.json<unknown>().catch(() => null)
@@ -989,7 +1055,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // --- Feedback -------------------------------------------------------------------
 
   // Anyone signed in sends feedback and reads back their own; owners and admins
-  // read all of it and tick issues off (server/feedback.ts, RLS in miso 0065).
+  // read all of it and tick issues off (server/feedback.ts, RLS in Tamari 0065).
   app.post('/api/feedback', async c => {
     const body = await c.req.json<unknown>().catch(() => null)
     return c.json(await sendFeedback(feedbackFor(c.get('user')), body), 201)
@@ -1076,7 +1142,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     // Neither a hidden space's code nor another folder's code running as that
     // space (which would get its connectors).
     const hidden = await hiddenOf(user)
-    const header = c.req.header('x-miso-space')?.trim()
+    const header = readHeader(name => c.req.header(name), 'space')?.trim()
     if (hidden.folders.has(folder) || (header && hidden.spaceIds.has(header))) {
       return c.text("You don't have access to this space.", 403)
     }
@@ -1085,7 +1151,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     if (draft === 'refuse') return c.text(NOT_YET, 403)
     if (draft && hidden.folders.has(draft.folder)) return c.text("You don't have access to this space.", 403)
     if (draft) {
-      const text = await callServerFunction({ modules, folder: draft.folder, moduleKey, fn, spaceId: draft.spaceId, body: await c.req.text(), caller: user })
+      const text = await callServerFunction({ modules, folder: draft.folder, moduleKey, fn, spaceId: draft.spaceId, body: await c.req.text(), caller: user, origin: 'draft', codeSpaceId: null })
       return c.body(text, 200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
     }
     // The space displaying the applet, if it may run this folder's code (a subspace runs as its
@@ -1097,7 +1163,8 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       // Built only when the gate needs a lookup.
       read: spaceId => callerShowsFor(user)(spaceId)
     })
-    const text = await callServerFunction({ modules, folder, moduleKey, fn, spaceId, body: await c.req.text(), caller: user })
+    const codeSpaceId = catalog.spaces.find(s => s.folder === folder && !s.draft)?.id ?? null
+    const text = await callServerFunction({ modules, folder, moduleKey, fn, spaceId, body: await c.req.text(), caller: user, origin: 'member', codeSpaceId })
     return c.body(text, 200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
   })
 

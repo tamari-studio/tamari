@@ -1,5 +1,5 @@
 // The build's guard for a space's own packages (server/space-packages.ts installs them into
-// workspaces/<space>/.miso/node_modules in the Compose install). Bun already refuses macros from
+// workspaces/<space>/.tamari/node_modules in the Compose install). Bun already refuses macros from
 // node_modules, but a package's code can still make the bundler read any file it can reach: an
 // `import x from '/proc/self/environ' with { type: 'text' }` puts the build's environment, keys
 // included, in a bundle every member downloads. And Tailwind runs JavaScript a stylesheet names.
@@ -23,6 +23,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { BunPlugin } from 'bun'
 import ts from 'typescript'
+import { SPACE_DIR_NAMES, SPACE_DIR_PATTERN } from '../lib/legacy'
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i
 
@@ -36,10 +37,10 @@ const real = (path: string): string => {
 
 const inside = (dir: string, path: string) => path === dir || path.startsWith(dir + sep)
 
-/** The space's node_modules folder a file is in (`…/<space>/.miso/node_modules`), or null. */
+/** The space's node_modules folder a file is in (`…/<space>/.tamari/node_modules`, or `.miso/` in a space from before the rename), or null. */
 export function packagesRoot(file: string): string | null {
   const parts = file.split(sep)
-  const at = parts.findIndex((part, i) => part === 'node_modules' && parts[i - 1] === '.miso')
+  const at = parts.findIndex((part, i) => part === 'node_modules' && SPACE_DIR_NAMES.includes(parts[i - 1] ?? ''))
   return at < 0 ? null : parts.slice(0, at + 1).join(sep)
 }
 
@@ -211,9 +212,9 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** The guard, in the client build's plugins (app/build.ts). `workspaces`: the spaces folder. */
 export function packageGuardPlugin(workspaces: string): BunPlugin {
-  const filter = new RegExp(`^${escape(real(workspaces))}${escape(sep)}[^${escape(sep)}]+${escape(join(sep, '.miso', 'node_modules', ''))}.*\\.([cm]?[jt]sx?|css)$`, 'i')
+  const filter = new RegExp(`^${escape(real(workspaces))}${escape(sep)}[^${escape(sep)}]+${escape(sep)}${SPACE_DIR_PATTERN}${escape(join(sep, 'node_modules', ''))}.*\\.([cm]?[jt]sx?|css)$`, 'i')
   return {
-    name: 'miso-package-guard',
+    name: 'tamari-package-guard',
     setup(build) {
       build.onLoad({ filter }, args => {
         const problems = packageFileProblems(args.path, readFileSync(args.path, 'utf8'))

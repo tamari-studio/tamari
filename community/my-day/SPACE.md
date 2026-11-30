@@ -82,4 +82,4 @@ Each starts with `requireCaller()`, uses the caller's id as the owner, and valid
 
 Each person's own calendar sign-in, writing to an outside calendar or replying to invitations, repeating events, reminders and notifications, time zones other than the person's local one, sharing tasks with others, sub-tasks, and notes pulled from meeting tools.
 
-Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .miso/ui/kit.tsx and use its components.
+Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .tamari/ui/kit.tsx and use its components.

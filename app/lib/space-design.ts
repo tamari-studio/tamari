@@ -1,11 +1,11 @@
 // The design rules a machine can check (docs/space-design.md): run over the shipped spaces by
 // cli/space-design.test.ts, and on every file the MCP write tools take (server/space-files.ts).
-// `path` is a space file's path; only .tsx files under .miso/views, widgets and ui are checked.
+// `path` is a space file's path; only .tsx files under .tamari/views (or .miso/, from before the rename), widgets and ui are checked.
 
 const OTHER_ICONS = /from ['"](lucide-react|react-icons[^'"]*|@heroicons\/[^'"]+|@phosphor-icons\/[^'"]+|@radix-ui\/react-icons)['"]/
 const SCROLLS = /\boverflow-(x-|y-)?(auto|scroll)\b/
 
-const isDesignFile = (path: string) => /(^|\/)\.miso\/(views|widgets|ui)\/.*\.tsx$/.test(path)
+const isDesignFile = (path: string) => /(^|\/)\.(?:tamari|miso)\/(views|widgets|ui)\/.*\.tsx$/.test(path)
 // A widget's own file, not a helper whose name starts with _.
 const isWidget = (path: string) => /\/widgets\/[^_/][^/]*\.tsx$/.test(path)
 

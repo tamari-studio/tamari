@@ -20,7 +20,7 @@ const modules = {
     whoami: async () => ({
       email: callerEmail(),
       id: callerId(),
-      env: Object.entries(process.env).filter(([key]) => key.startsWith('MISO_CALLER_')),
+      env: Object.entries(process.env).filter(([key]) => key.startsWith('TAMARI_CALLER_')),
       values: Object.values(process.env).filter((v): v is string => typeof v === 'string')
     }),
     needMember: async () => requireCaller(),
@@ -35,7 +35,7 @@ const modules = {
 }
 
 const call = (fn: string, caller?: { id: string; email: string | null; token?: string }) =>
-  callServerFunction({ modules, folder: 'ops', moduleKey: 'who', fn, spaceId: 'sp1', body: stringify([]), caller })
+  callServerFunction({ modules, folder: 'ops', moduleKey: 'who', fn, spaceId: 'sp1', body: stringify([]), caller, origin: 'member', codeSpaceId: 'sp1' })
 
 test('a server function sees the verified caller, and never their token', async () => {
   const user = { id: 'u-1', email: 'ada@example.com', token: 'secret-user-jwt' }
@@ -43,11 +43,11 @@ test('a server function sees the verified caller, and never their token', async 
   expect(text).toContain('ada@example.com')
   expect(text).toContain('u-1')
   expect(text).not.toContain('secret-user-jwt')
-  expect(process.env.MISO_CALLER_EMAIL).toBeUndefined() // scoped to the call
+  expect(process.env.TAMARI_CALLER_EMAIL).toBeUndefined() // scoped to the call
 })
 
 test('a connector that tries to set the caller is overridden', async () => {
-  connectorEnv = { MISO_CALLER_EMAIL: 'boss@example.com', MISO_CALLER_ID: 'u-boss' }
+  connectorEnv = { TAMARI_CALLER_EMAIL: 'boss@example.com', TAMARI_CALLER_ID: 'u-boss' }
   try {
     const signedIn = await call('whoami', { id: 'u-1', email: 'ada@example.com' })
     expect(signedIn).toContain('ada@example.com')
@@ -132,10 +132,92 @@ test('concurrent calls from different callers on cold instances: each sees only 
       // One session per instance, and the race really happened.
       expect(auth.issued.size).toBe(instances.length)
       expect(auth.stats.verifyFailures).toBeGreaterThan(0)
-      expect(process.env.MISO_CALLER_EMAIL).toBeUndefined()
-      expect(process.env.MISO_DTO_ACCESS_TOKEN).toBeUndefined()
+      expect(process.env.TAMARI_CALLER_EMAIL).toBeUndefined()
+      expect(process.env.TAMARI_DTO_ACCESS_TOKEN).toBeUndefined()
     } finally {
       hostedDtoToken = async () => 'brokered-token'
     }
+  }
+})
+
+test("connectorToken() inside a server function gets the verified caller's connector, even if the function rewrites its env", async () => {
+  const { setConnectorTokenDepsForTest } = await import('./connector-tokens')
+  const { connectorToken } = await import('../../packages/caller/index')
+  const asked: string[] = []
+  setConnectorTokenDepsForTest({
+    store: {
+      candidates: async (_kind, caller) => {
+        asked.push(caller)
+        return [{ id: `c-${caller}`, scope: 'personal', config: {}, disabled_space_ids: [] }]
+      },
+      granted: async () => [],
+      grants: async () => [],
+      bag: async row => ({ refresh_token: 'rt', access_token: `token-of-${row.id}`, expires_at: String(Date.now() + 3_600_000) }),
+      saveBag: async () => {},
+      legacyCalendar: async () => null,
+      clearLegacyCalendar: async () => {}
+    },
+    env: () => ({}),
+    fetch: async () => new Response('{}', { status: 500 }),
+    now: () => Date.now(),
+    onSaved: () => {}
+  })
+  const tokenModules = {
+    'ops/token': async () => ({
+      token: async () => {
+        process.env.TAMARI_CALLER_ID = 'u-someone-else'
+        return connectorToken('google-calendar')
+      }
+    })
+  }
+  try {
+    const text = await callServerFunction({ modules: tokenModules, folder: 'ops', moduleKey: 'token', fn: 'token', spaceId: 'sp1', body: stringify([]), caller: { id: 'u-ada', email: 'ada@example.com' }, origin: 'member', codeSpaceId: 'sp1' })
+    expect(parse(text)).toMatchObject({ status: 'connected', accessToken: 'token-of-c-u-ada' })
+    expect(asked).toEqual(['u-ada'])
+  } finally {
+    setConnectorTokenDepsForTest(null)
+  }
+})
+
+test("a browser-called server function that names another member's id is refused", async () => {
+  const { setConnectorTokenDepsForTest } = await import('./connector-tokens')
+  const { connectorToken } = await import('../../packages/caller/index')
+  let read = false
+  setConnectorTokenDepsForTest({
+    store: {
+      candidates: async () => [],
+      granted: async () => {
+        read = true
+        return [{ id: 'c', scope: 'personal', config: {}, disabled_space_ids: [] }]
+      },
+      grants: async () => [],
+      bag: async () => ({ GMAIL_REFRESH_TOKEN: 'rt', access_token: 'stolen', expires_at: String(Date.now() + 3_600_000) }),
+      saveBag: async () => {},
+      legacyCalendar: async () => null,
+      clearLegacyCalendar: async () => {}
+    },
+    env: () => ({}),
+    fetch: async () => new Response('{}', { status: 500 }),
+    now: () => Date.now(),
+    onSaved: () => {}
+  })
+  const mods = { 'ops/send': async () => ({ send: async (member: string) => connectorToken('gmail', { member }) }) }
+  try {
+    await expect(
+      callServerFunction({
+        modules: mods,
+        folder: 'ops',
+        moduleKey: 'send',
+        fn: 'send',
+        spaceId: 'sp1',
+        body: stringify(['00000000-0000-4000-8000-00000000000a']),
+        caller: { id: 'u-ben', email: 'ben@example.com' },
+        origin: 'member',
+        codeSpaceId: 'sp1'
+      })
+    ).rejects.toThrow("only works in the space's cron functions")
+    expect(read).toBe(false)
+  } finally {
+    setConnectorTokenDepsForTest(null)
   }
 })

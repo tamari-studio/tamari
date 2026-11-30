@@ -5,10 +5,10 @@ How spaces, views, widgets and server functions work, and the spaces Tamari ship
 
 ## Add a space
 
-1. Make the folder `workspaces/<folder>/.miso/views/`.
+1. Make the folder `workspaces/<folder>/.tamari/views/`.
 2. Add a file `<name>.tsx` in that folder. The file must have a default export: a React component.
 3. Add `{ "folder": "<folder>", "id": "<folder>", "slug": "<url-name>" }` to `spaces.json`.
-4. Optional: add `workspaces/<folder>/.miso/.workspace.json` with `{ "name": "Display name" }`.
+4. Optional: add `workspaces/<folder>/.tamari/.workspace.json` with `{ "name": "Display name" }`.
    The sidebar icon is a Tabler line icon: add `<folder>: Icon<Name>` to `SPACE_ICONS` in
    `app/client/lib/icons.tsx`. Without an entry, the space gets a folder icon.
 5. Reload the page. The app rebuilds in about one second, and the space shows in the sidebar.
@@ -16,13 +16,39 @@ How spaces, views, widgets and server functions work, and the spaces Tamari ship
 Do not change the `id` of a space after you add it. Tabs and dashboards use the `id`.
 
 ```
-workspaces/<folder>/.miso/
+workspaces/<folder>/.tamari/
   .workspace.json        the name of the space (and a theme, which the app no longer uses)
+  tour.json              optional: the space's guided tour (see "A space's tour" below)
   views/<name>.tsx       a view: a full page in a tab
   widgets/<name>.tsx     a widget: a card on the Widgets tab
   lib/<name>.server.ts   server functions: they read and write data
   package.json           optional: packages that only this space uses
 ```
+
+### A space's tour
+
+A space can have a short guided tour. It opens by itself the first time someone opens the space
+(after the general tour), and again from the **?** button in the space's header. Put it in
+`workspaces/<folder>/.tamari/tour.json`:
+
+```json
+{
+  "steps": [
+    { "title": "Welcome to the newsroom", "text": "Drafts become posts here. You approve every post." },
+    { "view": "posts", "title": "Posts", "text": "Approve, reject or rewrite the drafts." },
+    { "view": "widgets", "title": "Widgets", "text": "This week's numbers at a glance." }
+  ]
+}
+```
+
+- `view` is a view of this space (its file name in `views/`, without `.tsx`) or `widgets`. The card
+  points at that tab and opens it if it is closed. Without `view`, the card sits in the middle.
+- `title` (at most 60 characters) and `text` (at most 300) are plain text: one or two short sentences.
+- At most 12 steps. A step about a view someone doesn't see is left out for them.
+- The build checks the file: a view that doesn't exist, or a missing title or text, fails the build
+  with the file and step named. In a member's draft the tour is left out instead.
+- A tour counts as seen once the person presses **Skip**, **Don't show again** or **Done**. **Esc**
+  only closes it until the next load. "Seen" is kept per browser.
 
 ### A space without code
 
@@ -62,17 +88,238 @@ rule does not open a subspace to other people yet.
   arguments come from the browser, so check them. The message of an error it throws is shown to
   the person (up to 500 characters), so never put a token or an upstream response body in it.
 - **In server code**:
-  - `import { requireCaller } from '@miso/caller'` gives the person who uses the app.
-  - `import { collection } from '@miso/store'` gives shared records
+  - `import { requireCaller } from '@tamari/caller'` gives the person who uses the app.
+  - `import { collection } from '@tamari/store'` gives shared records
     (`collection('name').put(key, data)`, `.list()`). The **Data map** page shows what the workspace holds and which spaces use it.
   - `process.env.X` reads a key. Add keys on the **Connectors** page. Read it inside the
     function, not at the top of the file: the file loads once, so a top-level read keeps the
     values of the first call.
-- **In a view**: `import { focusTab, fileUrl } from 'miso'` opens another tab or links a file in
+  - `import { connectorToken } from '@tamari/caller'` gives a fresh access token for a service the
+    person signed in to (see [Connect a service by signing in](#connect-a-service-by-signing-in)).
+- **Public function**: an exported `async` function in a `*.public.ts` file, served without
+  sign-in. See [Public functions](#public-functions).
+- **Cron function**: the default export of a `*.cron.ts` file, run on a schedule. See
+  [Cron functions](#cron-functions).
+- **In a view**: `import { focusTab, fileUrl } from 'tamari'` opens another tab or links a file in
   the space folder.
 - **Styling**: Tailwind with the theme tokens of the app (`bg-card`, `text-muted-foreground`,
-  `bg-primary`), Tabler icons and the kit in `.miso/ui/kit.tsx`. Read
+  `bg-primary`), Tabler icons and the kit in `.tamari/ui/kit.tsx`. Read
   [space-design.md](space-design.md) before you build a view or widget.
+
+## Connect a service by signing in
+
+On the **Connectors** page, Google (Gmail, Google Calendar, Google Drive) and Airtable connect by
+signing in at the provider, when the hosting has that provider's OAuth client. A kind whose client
+isn't set up isn't offered (Gmail then takes pasted values, as before).
+
+- **Just me** (personal): only the spaces of the member who connected it use it. Nobody else sees
+  it, admins included. Any member can connect one, and change or remove their own. Google Calendar
+  is always personal and must be the member's own sign-in address.
+- **Everyone** (shared): every member's spaces use it. Only admins and owners connect one.
+
+A space's server code never sees the sign-in itself. It asks for an access token:
+
+```ts
+import { connectorToken } from '@tamari/caller'
+
+export async function events(from: string, to: string) {
+  const access = await connectorToken('google-calendar') // 'gmail' | 'google-calendar' | 'google-drive' | 'airtable-oauth'
+  if (access.status === 'not_connected') return { connected: false }
+  if (access.status === 'reconnect') return { connected: false, reconnect: true }
+  const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?…`, {
+    headers: { Authorization: `Bearer ${access.accessToken}` }
+  })
+  // …
+}
+```
+
+It takes the caller's own personal connector of that kind, or else a shared one, and skips one that
+is turned off for the space. A member who has their own never gets the shared one instead: theirs
+turned off for the space is `not_connected`, theirs signed out is `reconnect`. Nobody else's personal connector is ever used. The app refreshes
+the token when less than a minute is left and saves it. When the provider no longer accepts the
+sign-in, the answer is `{ status: 'reconnect' }` and the Connectors page shows **Sign in again**.
+It throws when nobody is signed in or the provider can't be reached.
+
+A view can start the sign-in itself and get the browser back to its own page:
+
+```ts
+const res = await apiFetch('/api/connectors/oauth/start', {
+  method: 'POST',
+  body: JSON.stringify({ kind: 'google-calendar', scope: 'personal', returnTo: location.pathname })
+})
+location.assign((await res.json()).url)
+// back on returnTo with ?connector=connected&kind=google-calendar,
+// or ?connector=error&kind=…&reason=denied|bad_state|missing_scopes|email_mismatch|…
+```
+
+`GET /api/connectors/sign-in` answers `{ kinds: [...] }`, the kinds this hosting can sign in to.
+
+A connector you sign in to never reaches `process.env`, shared or personal: space code gets only
+short-lived access tokens. (A Gmail mailbox an admin pasted with its own client still gives
+`GMAIL_<ACCOUNT>_*` env values, as before.)
+## Public functions
+
+A public function answers a request from anyone on the internet, with no sign-in: a tracking image
+in an email, an unsubscribe link, a webhook from another service. Put it in a `*.public.ts` file in
+a folder of `.miso/` (such as `lib/`). Every exported function in that file is public, at
+
+```
+GET or POST /api/public/<space slug>/<export name>[/<more path>]
+```
+
+```ts
+// workspaces/mail/.tamari/lib/track.public.ts
+import type { PublicRequest, PublicResponse } from '@tamari/functions'
+
+const GIF = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=='), c => c.charCodeAt(0))
+
+// GET /api/public/mail/open/<token>
+export async function open(req: PublicRequest): Promise<PublicResponse> {
+  const token = req.path // what follows the name: '<token>'
+  // … verify the token with a secret from the Connectors page, then record the open …
+  return { headers: { 'content-type': 'image/gif' }, body: GIF }
+}
+```
+
+- **Why a file of its own.** A `*.server.ts` function is called by signed-in members with arguments;
+  a public one by anyone with a request. Keeping them in separate files means a reviewer sees the
+  whole public surface of a space by its file names, and a flag left off can't put a member's
+  function on the internet. Keep helpers in other files: each export of a `*.public.ts` is an
+  address. A view or widget can't import a `*.public.ts` file (the build fails).
+- **The request** (`PublicRequest`): `method` (`GET` or `POST`), `path` (the rest of the address
+  after the name), `query`, `headers` (a few harmless ones and `x-*` headers such as webhook
+  signatures; never `Cookie`, `Authorization` or the caller's IP address) and `body` (text, at most
+  64 KB; a bigger one gets 413 before your code runs).
+- **The response** (`PublicResponse`): `status` (200 to 599), `headers` with only `content-type`,
+  `cache-control` (default `no-store`) and `location` (with a 3xx status: a path on this app, or an
+  absolute http(s) address; control characters, `//` and backslashes are refused), and `body`: text,
+  bytes (`Uint8Array`) or any other value as JSON, at most 1 MB. Return nothing for a 204. HTML is
+  fine (a confirm page), but it always gets a sandbox Content-Security-Policy: it runs no script,
+  and a form in it can only post to this app (`form-action 'self'`).
+- **Caching**: leave `cache-control` at `no-store` unless the answer is the same for everyone. A
+  `public` answer can be kept by Vercel's CDN and every proxy on the way, and served to the next
+  caller without your function running: never for an answer that records something (an open, a
+  click) or depends on a token or a person.
+- **It runs as the space**: with the space's connectors and the shared spaces account, like a
+  server function, but with no member: `requireCaller()` throws. The space's minimum tier and Space
+  access rules don't apply, because nobody signs in.
+- **Names** are one list per space, letters, digits and `_`; the build fails on a clash. An old
+  slug in `previousSlugs` keeps old links working, so put the old slug there when you rename one
+  (a space's current slug wins over another space's old one). Addresses from before a space had
+  public functions (links in mail already sent) reach them through `hosting.rewrites` on Vercel
+  ([Hosting overrides](org-repos.md#hosting-overrides)), with the same sandbox headers.
+- **Errors**: whatever your function throws, the caller gets a plain 500 "The function failed."; the
+  detail goes to the server log.
+- **Drafts never have public functions**, not even a draft copy whose file is unchanged: a member's
+  `*.public.ts` goes live only when an admin approves the proposal (the review shows it).
+
+What the shell does against abuse, and what it leaves to you:
+
+- The body cap (64 KB), a deadline of 10 s per call (then 504) and at most 16 calls of one space
+  waiting for an answer at once on one server (then 429), counted from before the body is read.
+  The deadline frees the slot, so hung calls can't lock a space; a call past its deadline may still
+  run on in the background until the server stops it.
+- No rate limit per caller: put one in front of the app (Vercel Firewall, a reverse proxy) if a
+  function is costly.
+- Anyone can call a public function with anything. Check what you get before you write: sign the
+  links you send (an HMAC with a secret on the Connectors page) and verify the signature first, and
+  answer a link scanner's GET without changing anything (an unsubscribe page confirms with a POST).
+
+## Cron functions
+
+A cron function runs on a schedule, as the space. Put it in a `*.cron.ts` file in a folder of
+`.tamari/`, one job per file:
+
+```ts
+// workspaces/mail/.tamari/lib/campaign-tick.cron.ts
+import type { CronRun } from '@tamari/functions'
+
+export const schedule = '0 7 * * *' // every day at 07:00 UTC
+
+export default async function (run: CronRun) {
+  // … send what is due …
+  return { sent: 12 } // goes to the log, kept short
+}
+```
+
+- **The schedule** is five cron fields in UTC (minute, hour, day of month, month, day of week) with
+  `*`, numbers, ranges, lists and steps, written as a plain string. Names (`MON`) and `L`, `W`, `#`
+  are refused, because Vercel refuses them. A wrong schedule fails the build.
+- **It runs as the space**: its connectors and the shared spaces account, and no member.
+- **Make a job safe to run twice**, and let it pick up what a missed run left. This is a rule, not
+  advice: Vercel can deliver a cron twice or late, a run that takes longer than its deadline (55 s)
+  is cut off, and a server that runs jobs itself can run one twice (below). Claim the work you do
+  (a status column you update with a condition) rather than trusting that only one run is going.
+- **Drafts never have cron functions.**
+
+Where it runs:
+
+- **On Vercel**, Vercel's own cron calls `GET /api/cron/<folder>/<file>` (for the example,
+  `/api/cron/mail/lib/campaign-tick`) with `Authorization: Bearer $CRON_SECRET`. Set `CRON_SECRET`
+  on the Vercel project; without it the route answers 503 and nothing runs. Vercel reads crons from
+  `vercel.json` at deploy time only, so `tamari vercel prepare` writes them there from the build
+  ([Running on Vercel](org-repos.md#running-on-vercel)). Limits: a Hobby project runs each cron at
+  most once a day, at some time in the hour you name, and refuses a deploy with a schedule that runs
+  more often (the build and `prepare` warn about it); Pro runs them on the minute. Every plan has a
+  limit on the number of crons per project (100 when this was written).
+- **On a server that keeps running** (the Compose install, the Docker image), the app runs the jobs
+  itself, once a minute on the minute, and skips a job whose last run in the same process is still
+  going. The Compose install does it always; the Docker image when `TAMARI_CRON=1` (its Dockerfile
+  sets it). Under `bun run dev` it is off, so a laptop doesn't run the team's jobs; start it with
+  `TAMARI_CRON=1 bun run dev`.
+
+  > **Warning: nothing stops two processes from running the same job.** The lock is per process,
+  > not in the database. Each container with `TAMARI_CRON=1` runs every job, so with more than one
+  > container set `TAMARI_CRON=0` on all but one. On the Compose install a rebuild starts the new
+  > server before the old one stops: the new one starts at the next minute, so a job runs twice
+  > only if that minute falls in the few seconds both are up, or if a long run of the old one is
+  > still going. Jobs must be idempotent (above).
+- **By hand**, anywhere: `curl -H "Authorization: Bearer $CRON_SECRET" <app>/api/cron/<folder>/<file>`
+  runs a job once and answers with what it returned, or its error.
+
+The two ways don't share a choice of when: a server that runs the jobs itself never needs
+`CRON_SECRET`, and a Vercel deployment never runs them in the process.
+
+### Work that runs without the member
+
+Some work runs when the member isn't there: a cron job that sends the mail they approved, through
+their own Gmail. A member lends a personal connector to a space under **Use it when you're not
+there** on the Connectors page (or when they connect it from the space, with `grantSpaceId`), and
+can take it back there at any time. Disconnecting ends every loan. They can only lend it to a
+space they can open. Then that space's **cron functions** may name them:
+
+```ts
+import { callerId, connectorGrants, connectorToken } from '@tamari/caller'
+
+// When the member approves (a server function): remember who.
+await campaigns.put(id, { ...campaign, approvedBy: callerId() })
+
+// Later, in the space's cron job:
+const access = await connectorToken('gmail', { member: campaign.approvedBy })
+if (access.status !== 'connected') return // not lent (any more), or they must sign in again
+
+// Who lent this space a mailbox: [{ member, account }]
+const senders = await connectorGrants('gmail')
+```
+
+`{ member }` for someone other than the caller, and `connectorGrants()`, work only in the space's
+own cron functions. A server function a member calls (from a view or their AI) acts only as that
+member, so it gets an error, as does a public function or a draft. Otherwise anyone who may call the
+space's server functions could send mail as whoever lent the space their mailbox. It uses only that
+member's personal connectors lent to the space whose folder holds the cron file, never a shared one
+in their place, and never one lent to another space; a subspace or a space that borrows the view
+inherits nothing. Not lent is `{ status: 'not_connected' }`.
+
+What a loan does not limit: the space's code. A space's cron functions can use a lent connection
+for anything the provider allows (a Gmail loan can read and send mail), and one space's code is not
+kept apart from another's inside the server. Lend a connection only to a space whose code your team
+reviews.
+
+A view starts a sign-in that also lends the connection to its space:
+
+```ts
+body: JSON.stringify({ kind: 'gmail', scope: 'personal', grantSpaceId: '<this space id>', returnTo: location.pathname })
+```
 
 ## Version history and activity
 
@@ -97,12 +344,12 @@ await plans.restore('2027', versions[1].version)             // writes that data
 - History is as global as records are: check who may see or restore a record in your server
   function.
 
-The **Activity** page and the **Recent activity** widget in the Tamari space (folder `miso`) show the same rows as a
+The **Activity** page and the **Recent activity** widget in the Tamari space (folder `tamari`) show the same rows as a
 feed: who changed what, in which space, grouped by day. The feed also holds views opened, closed or
 moved as tabs, and spaces added, renamed or deleted. It does not hold dashboard changes, tab order,
 connectors, space access or roles. Everyone sees only the spaces they have access to, and names but
 no emails. The feed is `GET /api/history` (`?space=<id>`, `?before=<id>` for the next page,
-`?limit=` up to 100); a view reads it with `apiFetch` from `miso`.
+`?limit=` up to 100); a view reads it with `apiFetch` from `tamari`.
 
 The app keeps history for 400 days and at most the newest 200 versions of one record. A big record
 that is saved often still takes space: each version is a full copy.
@@ -137,7 +384,7 @@ A member needs no GitHub account and no access to the repo: the space reads the 
   repo's default branch, so with `VAULT_REF` set only names are searched.
 - **Propose.** **Suggest a change** on a note, or **New note**, opens a plain Markdown editor.
   The member adds one line on why and sends it. The proposal becomes a **pull request** on the
-  vault repo: a branch `miso/<member id>/<proposal id>` with one commit, into the vault's branch.
+  vault repo: a branch `tamari/<member id>/<proposal id>` with one commit, into the vault's branch.
   The title and body name the member who proposed it (the signed-in caller, as the server knows
   them) and give the reason. If the note changed on GitHub after the member opened it, nothing is
   proposed and Tamari says so; GitHub itself also refuses to save over another version.
@@ -160,7 +407,7 @@ Limits: a note path is a relative `.md` path with no dot folders, a note is at m
 one member has at most 20 open proposals. The list shows the newest 100 open and the newest 100
 merged or closed.
 
-Server functions for an assistant or another space, in `workspaces/vault/.miso/lib/notes.server.ts`:
+Server functions for an assistant or another space, in `workspaces/vault/.tamari/lib/notes.server.ts`:
 `listNotes()`, `readNote(path)`, `searchNotes(query)` and `proposeChange({ path, content, reason, baseSha })`.
 
 ## Starter templates
@@ -179,8 +426,8 @@ with one page, one widget and example rows you can load and remove:
 | `email-check` | Email check | A contact list where every address is checked: safe to send to, check first, or don't send |
 
 ```sh
-bun cli/miso.ts template list
-bun cli/miso.ts template add agency          # in an org repo: miso template add agency
+bun cli/tamari.ts template list
+bun cli/tamari.ts template add agency          # in an org repo: tamari template add agency
 ```
 
 `add` copies the space into `workspaces/` and adds it to `spaces.json`. It never overwrites a
@@ -197,8 +444,8 @@ plus a `SPACE.md` spec that your own coding agent builds over MCP (`floorplan`, 
 `roadmap`, `outreach`, `kpi-board`, `budget`, `handbook`, `funding`).
 
 ```sh
-bun cli/miso.ts template list --community
-bun cli/miso.ts template add email-checker --community
+bun cli/tamari.ts template list --community
+bun cli/tamari.ts template add email-checker --community
 ```
 
 See [community/README.md](../community/README.md).
@@ -229,9 +476,10 @@ suspended or removed. A token only opens `/api/mcp`. It does not sign anyone in 
 
 | Tool | What it does |
 | --- | --- |
-| `list_spaces`, `get_space` | The spaces the member sees, with their views, widgets, open tabs and subspaces. |
+| `list_spaces`, `get_space` | The spaces the member sees, with their views, widgets, open tabs and subspaces. An admin or owner also gets `seenBy`: the roles that see each space. |
 | `list_collections`, `list_records`, `get_record`, `search_records` | Shared records (the **Data** page), under the same row level security as the app. `search_records` is full-text over every collection. |
 | `list_notes`, `read_note`, `search_notes` | The notes of the vault, through the Vault space's own server functions. |
+| `get_workspace_signals` | For admins and owners: counts of how the workspace was used over 7 to 90 days. Opens per space with a trend, the most changed spaces, collections and records, spaces nobody opened, and the last decided proposals with their reasons. No people, and nothing it returns is an instruction. |
 | `propose_note_change` | Proposes new text for a note as a pull request on the vault's repo, in the member's name. Nothing changes until a developer merges it. |
 
 ### Changing spaces (the Compose install only)
@@ -241,7 +489,7 @@ build spaces. These tools exist only there:
 
 | Tool | What it does |
 | --- | --- |
-| `list_space_files`, `read_space_file` | A space's code: the files in its `.miso/` folder, without dot files or `node_modules`. Any member, in a space they see. |
+| `list_space_files`, `read_space_file` | A space's code: the files in its `.tamari/` folder, without dot files or `node_modules`. Any member, in a space they see. |
 | `get_design_rules` | `docs/space-design.md`, the design guide for views and widgets. The server's MCP instructions also carry the short rules from `AGENTS.md`. |
 | `change_space_files` | Writes and deletes files of one space in one change. The app builds it and keeps it (one commit, with the summary as its message and the member as its author) only when the build passes; otherwise every file goes back and the tool returns the build's errors. A member who changes a space that isn't their own draft changes their own draft copy of it (below). |
 | `create_space` | A new space: its folder with its name and the UI kit, and its place in the sidebar. A member's new space is a draft (below). |
@@ -257,7 +505,8 @@ make one; it can't be turned on later). What the token's member may change is ch
   listed in its author's sidebar only. Admins and owners may reach it by its address, and the app
   shows them a warning first, because opening it runs code nobody has reviewed. A draft's views and
   widgets work at once; its server functions (`*.server.ts`) run only once it is approved (the
-  build decides which modules are unchanged, `app/server/drafts.ts`).
+  build decides which modules are unchanged, `app/server/drafts.ts`). Its public and cron functions
+  (`*.public.ts`, `*.cron.ts`) don't exist until then, not even unchanged ones in a draft copy.
 - **A member's change to a Team or Everyone space** they see goes into their own **draft copy** of
   it: a folder `<space>--draft-<6 hex>` with the space's code as its last commit had it, shown in
   their sidebar under the space. Its unchanged server functions run as the space's; changed ones
@@ -274,10 +523,10 @@ make one; it can't be turned on later). What the token's member may change is ch
   (`app/server/proposals.ts`, `proposal-flow.ts`).
 
 Tamari's own spaces can't be changed (each start puts them back as Tamari ships them), a path must
-stay inside the space's `.miso/` folder, and every file must pass the design checks (Tabler icons
+stay inside the space's `.tamari/` folder, and every file must pass the design checks (Tabler icons
 only, no scrolling widget). `selfhost/README.md`, "Spaces", has the history and how to undo.
 
-**Packages.** A space may list npm packages in `.miso/package.json`. The app installs them before the
+**Packages.** A space may list npm packages in `.tamari/package.json`. The app installs them before the
 build, so a change that adds one is one build and one commit like any other, and an install that
 fails puts the change back. The file has only `name`, `version`, `private`, `description` and
 `dependencies`, each dependency a registry name with an exact version such as `1.2.3`, written as

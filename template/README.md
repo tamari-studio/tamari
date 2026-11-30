@@ -2,8 +2,7 @@
 
 Starting points for a new Tamari team. Nothing here is in the app until you add it.
 
-Tamari was called miso. The `miso` command, the `.miso/` folders, the `@miso/*` packages and the
-database schema keep that name.
+Tamari was called miso. Only the database schema keeps that name.
 
 | Folder | What it is |
 |--------|------------|
@@ -28,34 +27,34 @@ database schema keep that name.
 In a clone of this repo:
 
 ```sh
-bun cli/miso.ts template list
-bun cli/miso.ts template add agency
+bun cli/tamari.ts template list
+bun cli/tamari.ts template add agency
 ```
 
-In an org repo (`docs/org-repos.md`), with the `miso` command:
+In an org repo (`docs/org-repos.md`), with the `tamari` command:
 
 ```sh
-miso template add agency
+tamari template add agency
 ```
 
 `add` does two things: it copies `template/spaces/<type>/` next to your other spaces
-(`workspaces/<type>/` in a clone, `.miso/spaces/<type>/` in an org repo) and adds one entry to
+(`workspaces/<type>/` in a clone, `.tamari/spaces/<type>/` in an org repo) and adds one entry to
 `spaces.json`. Its address comes from the space's name (`startup` opens at `/monthly-update`), or
 from `--as`. It does not touch a database: a template keeps its rows in shared records
-(`@miso/store`), so there is no migration.
+(`@tamari/store`), so there is no migration.
 
 - `--as <folder>` adds it under another folder name, for example
-  `miso template add agency --as key-accounts`. The folder name is also the id and the address
+  `tamari template add agency --as key-accounts`. The folder name is also the id and the address
   (`/key-accounts`).
 - `--vault <folder>` also copies the vault notes into that vault folder, for example
-  `miso template add agency --vault ../my-vault`.
+  `tamari template add agency --vault ../my-vault`.
 - It never overwrites. If the space folder exists, it stops and changes nothing. A vault note
   that is already there is kept and listed.
 
 Then:
 
-1. In a clone under `bun run dev`, reload the page. In an org repo, commit `.miso/spaces` and run
-   `miso install` (or push, when the app is deployed from the repo).
+1. In a clone under `bun run dev`, reload the page. In an org repo, commit `.tamari/spaces` and run
+   `tamari install` (or push, when the app is deployed from the repo).
 2. The space is last in the sidebar. Open it and select **Try it with examples**.
 3. Add its widget on the **Widgets** tab with **Edit widgets**.
 4. When you have added rows of your own, select **Remove examples**.
@@ -69,14 +68,14 @@ The copy has no link back to this folder. Change the fields, the wording and the
 your team. Each space has the same parts:
 
 ```
-.miso/
+.tamari/
   views/<page>.tsx          the page
   widgets/<widget>.tsx      the widget
   lib/<rows>.ts             what a row holds, the check on every field, the sums, the examples
   lib/<rows>.server.ts      server functions: every one needs a signed-in member and checks its arguments
   lib/rows.ts, lib/check.ts shared-records list and the field checks (the same in every template)
   ui/kit.tsx                page, buttons, fields, badges, empty state, widget tile (the same in every template)
-  lib/*.test.ts             tests: run them with `bun test ./workspaces/<folder>/.miso/lib/`
+  lib/*.test.ts             tests: run them with `bun test ./workspaces/<folder>/.tamari/lib/`
 ```
 
 To add a field: add it to the type and the `parse…` function in `lib/<rows>.ts`, then to the form
@@ -100,7 +99,7 @@ Every line in them is an invented starting point. Change each one until it is tr
 
 ## Add a template to this folder
 
-1. Make `spaces/<type>/` with a `template.json` (`title`, `space`, `job`) and a `.miso/` folder in
+1. Make `spaces/<type>/` with a `template.json` (`title`, `space`, `job`) and a `.tamari/` folder in
    the shape above. Copy `lib/check.ts`, `lib/rows.ts`, their tests and `ui/kit.tsx` from another
    template without changes. Name the collection `<type>-…`. `job` is the one line the app's
    sample-space picker shows. `image` names a picture next to `template.json` (`preview.webp` or
@@ -110,3 +109,8 @@ Every line in them is an invented starting point. Change each one until it is tr
 3. Add the type to `TYPES` in `cli/template.test.ts`. `bun run test` then runs the template's own
    tests, type-checks it (`template/tsconfig.json`) and installs it into a temporary folder to
    check its shape.
+
+## Licence
+
+The templates are under the MIT licence ([LICENSE](LICENSE)), not the AGPL that covers the Tamari
+shell. Copy and change them freely.

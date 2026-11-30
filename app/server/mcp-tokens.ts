@@ -15,9 +15,9 @@ import { verifyToken, type AuthedUser } from './auth'
 import { InputError } from './connectors'
 import { publishableKey, requiredEnv, supabaseUrl, vaultClient, type Db } from './supabase'
 
-export const TOKEN_PREFIX = 'miso_ai_'
-// 32 random bytes, base64url: 43 characters.
-const TOKEN_SHAPE = /^miso_ai_[A-Za-z0-9_-]{43}$/
+export const TOKEN_PREFIX = 'tamari_ai_'
+// 32 random bytes, base64url: 43 characters. Tokens made before the rename start with `miso_ai_` and still work.
+const TOKEN_SHAPE = /^(?:tamari|miso)_ai_[A-Za-z0-9_-]{43}$/
 export const TOKEN_NAME_MAX = 60
 export const TOKENS_MAX = 10
 

@@ -6,6 +6,7 @@ import {
   IconArrowRight,
   IconArrowsExchange,
   IconDots,
+  IconHelp,
   IconLayoutGrid,
   IconPlus,
   IconX
@@ -17,6 +18,7 @@ import { viewIcon } from '../lib/icons'
 import { folderName as nameOfFolder } from '../lib/labels'
 import { useApplets, useCatalog, useCloseTab, useMoveTab, useOpenTab, useReorderTabs } from '../lib/queries'
 import { keepQuery, navigate, tabPath } from '../lib/router'
+import { spaceTourSteps, startSpaceTour, tabAnchor } from '../lib/onboarding'
 import { visit } from '../lib/visited'
 import { homeFolder, inSidebarOrder, spaceLabel } from '../lib/subspaces'
 import { toast } from '../lib/toast'
@@ -38,6 +40,7 @@ import { Applet } from './Applet'
 import { useConfirm } from './ConfirmDialog'
 import { MobileNav } from './Sidebar'
 import { WidgetsGrid } from './WidgetsGrid'
+import { getStored } from '../../lib/legacy'
 import { trackView } from '../lib/usage'
 
 type Props = {
@@ -62,7 +65,7 @@ function sourceFolder(tab: Tab): string | null {
 // shared "active tab" would make every open window refetch on every click.
 function lastTab(spaceId: string): string | null {
   try {
-    return localStorage.getItem(`miso:last-tab:${spaceId}`)
+    return getStored(localStorage, `tamari:last-tab:${spaceId}`)
   } catch {
     return null
   }
@@ -70,7 +73,7 @@ function lastTab(spaceId: string): string | null {
 
 function rememberTab(spaceId: string, ref: string): void {
   try {
-    localStorage.setItem(`miso:last-tab:${spaceId}`, ref)
+    localStorage.setItem(`tamari:last-tab:${spaceId}`, ref)
   } catch {
     // Private mode or storage blocked: fall back to the space's default tab.
   }
@@ -79,6 +82,7 @@ function rememberTab(spaceId: string, ref: string): void {
 export function SpaceScreen({ space, workspace, tabRef }: Props) {
   const applets = useApplets()
   const catalog = useCatalog()
+  const hasTour = spaceTourSteps(catalog.data, space.folder).length > 0
   const closeTab = useCloseTab()
   const [confirm, confirmDialog] = useConfirm()
   const moveTab = useMoveTab()
@@ -222,6 +226,7 @@ export function SpaceScreen({ space, workspace, tabRef }: Props) {
                 key={tab.id}
                 role="tab"
                 aria-selected={active}
+                data-tour={tabAnchor(tab.ref)}
                 draggable
                 onDragStart={event => {
                   event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ type: 'tab', tabId: tab.id, ref: tab.ref, fromSpaceId: space.id }))
@@ -236,11 +241,11 @@ export function SpaceScreen({ space, workspace, tabRef }: Props) {
                 onDrop={onTabDrop(tab)}
                 className={cn(
                   'group relative flex h-9 shrink-0 items-center rounded-t-lg text-sm transition-colors',
-                  active ? 'miso-folder-tab z-10 bg-background text-foreground' : 'text-muted-foreground hover:bg-background/50 hover:text-foreground',
+                  active ? 'tamari-folder-tab z-10 bg-background text-foreground' : 'text-muted-foreground hover:bg-background/50 hover:text-foreground',
                   dragOver === tab.id && 'ring-2 ring-ring'
                 )}
               >
-                {active && <span aria-hidden className="miso-folder-tab-edge" />}
+                {active && <span aria-hidden className="tamari-folder-tab-edge" />}
                 <button
                   type="button"
                   className="flex h-full items-center gap-1.5 pr-1 pl-2.5"
@@ -348,6 +353,11 @@ export function SpaceScreen({ space, workspace, tabRef }: Props) {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        {hasTour && (
+          <Button variant="ghost" size="icon-sm" aria-label={`Take the tour of ${space.name}`} title={`Take the tour of ${space.name}`} onClick={() => startSpaceTour(space.slug)}>
+            <IconHelp stroke={1.75} />
+          </Button>
+        )}
       </header>
 
       {/* ml-px: the scroll container around this screen clips the 1px ring of shadow-xs on the left. */}

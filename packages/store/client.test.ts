@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 
-import { resetDtoAccessTokenForTest } from '@miso/dto-core/session'
+import { resetDtoAccessTokenForTest } from '@tamari/dto-core/session'
 import { collection, resetStoreClientForTest } from './index'
 
 const KEYS = [
   'SUPABASE_URL',
   'SUPABASE_PUBLISHABLE_KEY',
-  'MISO_DTO_ACCESS_TOKEN',
-  'MISO_DTO_SESSION_URL',
+  'TAMARI_DTO_ACCESS_TOKEN',
+  'TAMARI_DTO_SESSION_URL',
   'SUPABASE_SERVICE_EMAIL',
   'SUPABASE_SERVICE_PASSWORD'
 ]
@@ -25,7 +25,7 @@ afterEach(() => {
 })
 
 test('store requests carry the brokered token', async () => {
-  process.env.MISO_DTO_ACCESS_TOKEN = 'tok-hosted'
+  process.env.TAMARI_DTO_ACCESS_TOKEN = 'tok-hosted'
   const spy = spyOn(globalThis, 'fetch').mockImplementation(
     (async () =>
       new Response('[]', {

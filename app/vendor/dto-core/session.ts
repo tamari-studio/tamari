@@ -2,7 +2,7 @@
  * Short-lived Supabase sessions for the non-personal service user space code
  * runs as (plan 31). Nothing here needs a password.
  *
- *   - `createSessionBroker` is for whatever holds the secret key: local miso's
+ *   - `createSessionBroker` is for whatever holds the secret key: local Tamari's
  *     host process (server/dto-session.ts) and the hosted app's server. It
  *     mints a session through the Auth admin API, refreshes it with its refresh
  *     token (no secret needed), and shares one attempt between concurrent
@@ -12,10 +12,16 @@
  */
 import { createClient } from '@supabase/supabase-js'
 
-export const MISO_SPACES_EMAIL = process.env.MISO_SPACES_EMAIL || 'miso-spaces@example.com'
+// TAMARI_* first, then the old MISO_* name of the same variable (kept for deployments and local
+// installs that still set it).
+const env = (name: string): string | undefined => process.env[name] || process.env[name.replace(/^TAMARI_/, 'MISO_')] || undefined
+
+// The default is the address the account was first made with: it is a row in every database that
+// ran supabase-setup, so renaming it would make a second account.
+export const SPACES_EMAIL = env('TAMARI_SPACES_EMAIL') || 'miso-spaces@example.com'
 export const SECRET_KEY_ENV = 'SUPABASE_SECRET_KEY'
-export const SESSION_URL_ENV = 'MISO_DTO_SESSION_URL'
-export const ACCESS_TOKEN_ENV = 'MISO_DTO_ACCESS_TOKEN'
+export const SESSION_URL_ENV = 'TAMARI_DTO_SESSION_URL'
+export const ACCESS_TOKEN_ENV = 'TAMARI_DTO_ACCESS_TOKEN'
 
 /** Refresh when fewer than this many seconds are left on the session. */
 const REFRESH_MARGIN_S = 5 * 60
@@ -184,7 +190,7 @@ export function createSessionBroker(options: {
   sleep?: (ms: number) => Promise<void>
   random?: () => number
 }) {
-  const email = options.email ?? MISO_SPACES_EMAIL
+  const email = options.email ?? SPACES_EMAIL
   const now = options.now ?? (() => Math.floor(Date.now() / 1000))
   const attempts = options.mintAttempts ?? MINT_ATTEMPTS
   const sleep =
@@ -298,7 +304,7 @@ async function fetchBrokerToken(url: string, fetchImpl: typeof fetch): Promise<B
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     throw new BrokerUnavailableError(
-      `[miso/dto-core] Couldn't reach miso's session broker at ${url} — is miso running? (${reason})`,
+      `[tamari/dto-core] Couldn't reach Tamari's session broker at ${url} — is Tamari running? (${reason})`,
       0
     )
   }
@@ -309,7 +315,7 @@ async function fetchBrokerToken(url: string, fetchImpl: typeof fetch): Promise<B
   }
   if (!response.ok || !body.access_token || !body.expires_at) {
     throw new BrokerUnavailableError(
-      `[miso/dto-core] miso's session broker answered ${response.status}: ${body.error ?? 'no token in the reply'}`,
+      `[tamari/dto-core] Tamari's session broker answered ${response.status}: ${body.error ?? 'no token in the reply'}`,
       response.status
     )
   }
@@ -319,16 +325,16 @@ async function fetchBrokerToken(url: string, fetchImpl: typeof fetch): Promise<B
 /**
  * The access token for this call, or null when this environment has no broker
  * (the caller decides whether a fallback exists).
- *   1. `MISO_DTO_ACCESS_TOKEN`: the hosted app sets one per call. Never cached.
- *   2. `MISO_DTO_SESSION_URL`: local miso's loopback broker. Cached, one fetch at a time.
+ *   1. `TAMARI_DTO_ACCESS_TOKEN` (or the old `MISO_DTO_ACCESS_TOKEN`): the hosted app sets one per call. Never cached.
+ *   2. `TAMARI_DTO_SESSION_URL` (or `MISO_DTO_SESSION_URL`): local Tamari's loopback broker. Cached, one fetch at a time.
  */
 export async function dtoAccessToken(
   fetchImpl: typeof fetch = fetch,
   now: () => number = () => Math.floor(Date.now() / 1000)
 ): Promise<string | null> {
-  const direct = process.env[ACCESS_TOKEN_ENV]
+  const direct = env(ACCESS_TOKEN_ENV)
   if (direct) return direct
-  const url = process.env[SESSION_URL_ENV]
+  const url = env(SESSION_URL_ENV)
   if (!url) return null
   if (cachedToken && cachedToken.expiresAt - now() > CLIENT_MARGIN_S) return cachedToken.accessToken
   if (!fetching) {

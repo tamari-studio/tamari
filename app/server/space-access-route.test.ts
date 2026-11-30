@@ -37,7 +37,7 @@ function appAs(tier: MemberTier, rules: SpaceAccessRule[] = [], status: 'active'
 const rpc = (app: ReturnType<typeof appAs>, folder: string, space?: string) =>
   app.request(`/api/rpc/${folder}/views/kpi-flow.server/load`, {
     method: 'POST',
-    headers: space ? { 'x-miso-space': space } : {},
+    headers: space ? { 'x-tamari-space': space } : {},
     body: '[]'
   })
 

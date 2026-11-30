@@ -24,7 +24,7 @@ export const MEDIA_TYPES: Record<string, string> = {
 }
 
 // The servable media under a space folder, as paths relative to it: what /api/files would hand
-// out. Dot folders (.miso, .shots, ...) and node_modules are skipped, as the route refuses them.
+// out. Dot folders (.tamari, .miso, .shots, ...) and node_modules are skipped, as the route refuses them.
 export function mediaFiles(dir: string, prefix = ''): string[] {
   let entries
   try {

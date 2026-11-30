@@ -92,4 +92,4 @@ Named settings on the Connectors page. The space works fully on its own shared r
 
 Timed follow-up sequences, scheduled or bulk sending, open and click tracking, reply and bounce detection, two-way mail sync, attachments and generated documents, people finders and AI ranking, event or attendee lists, per-person mailboxes, roles and permissions inside the space.
 
-Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .miso/ui/kit.tsx and use its components.
+Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .tamari/ui/kit.tsx and use its components.

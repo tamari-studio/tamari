@@ -50,7 +50,7 @@ test('the RPC route passes the signed-in member as the caller, not a spoofed hea
   const res = await app.request('/api/rpc/ops/who/whoami', {
     method: 'POST',
     headers: {
-      'x-miso-space': 'sp-ops',
+      'x-tamari-space': 'sp-ops',
       'x-miso-caller-email': 'boss@example.com',
       'x-miso-caller-id': 'u-boss'
     },
@@ -64,7 +64,7 @@ test('the RPC route passes the signed-in member as the caller, not a spoofed hea
 })
 
 test("a space function's own error reaches the person, cut to 500 characters", async () => {
-  const res = await app.request('/api/rpc/ops/who/refuse', { method: 'POST', headers: { 'x-miso-space': 'sp-ops' }, body: '' })
+  const res = await app.request('/api/rpc/ops/who/refuse', { method: 'POST', headers: { 'x-tamari-space': 'sp-ops' }, body: '' })
   expect(res.status).toBe(500)
   const text = await res.text()
   expect(text.startsWith('Pick a date first. ')).toBe(true)
@@ -73,7 +73,7 @@ test("a space function's own error reaches the person, cut to 500 characters", a
 
 test("the shell's own failure around the call stays generic", async () => {
   const { SERVER_ERROR } = await import('./app')
-  const res = await app.request('/api/rpc/ops/broken/anything', { method: 'POST', headers: { 'x-miso-space': 'sp-ops' }, body: '' })
+  const res = await app.request('/api/rpc/ops/broken/anything', { method: 'POST', headers: { 'x-tamari-space': 'sp-ops' }, body: '' })
   expect(res.status).toBe(500)
   const text = await res.text()
   expect(text).not.toContain('secret_table')

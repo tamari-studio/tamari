@@ -9,4 +9,4 @@ updated: 2026-10-28T00:00:00Z
 
 Newest first. One line per change worth remembering.
 
-- 2026-10-28: Vault started from the miso starter template.
+- 2026-10-28: Vault started from the Tamari starter template.

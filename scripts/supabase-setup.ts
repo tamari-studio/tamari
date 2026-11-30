@@ -1,4 +1,4 @@
-// One-time setup of a Supabase project for miso, after the migration has run
+// One-time setup of a Supabase project for Tamari, after the migration has run
 // (`supabase db push`). Safe to run again.
 //
 //   bun run supabase:setup                     the two service accounts
@@ -11,17 +11,17 @@
 // app_metadata.miso_service is also what lets them past miso.sees_space(): only
 // this admin API sets it, so a person can't give it to themselves.
 //
-// `miso provision` (cli/provision.ts) calls the functions below with its own fetch.
+// `tamari provision` (cli/provision.ts) calls the functions below with its own fetch.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { MISO_VAULT_EMAIL } from '../app/server/supabase'
-import { MISO_SPACES_EMAIL } from '../app/vendor/dto-core/session'
+import { VAULT_EMAIL } from '../app/server/supabase'
+import { SPACES_EMAIL } from '../app/vendor/dto-core/session'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Client = SupabaseClient<any, any, any>
-export type SetupClients = { admin: Client; miso: Client; app: Client }
+export type SetupClients = { admin: Client; miso: Client; app: Client } // `miso` is the database schema's name, which stays
 type Log = (line: string) => void
 
-export const SERVICE_EMAILS = [MISO_SPACES_EMAIL, MISO_VAULT_EMAIL]
+export const SERVICE_EMAILS = [SPACES_EMAIL, VAULT_EMAIL]
 
 /** The secret-key clients the setup needs. `fetchImpl` lets a caller route or fake the network. */
 export function setupClients(url: string, secret: string, fetchImpl?: typeof fetch): SetupClients {
@@ -94,7 +94,7 @@ export async function serviceAccount(c: SetupClients, email: string, role: 'memb
   const { error } = await c.miso.from('members').upsert({ user_id: id, role }, { onConflict: 'user_id' })
   if (error) throw new Error(`miso.members for ${email}: ${error.message}. Did the migration run, and are miso and app in the exposed schemas?`)
   if (ownerSeat) {
-    log(`⚠ ${email} (${role}) is the owner: the app signed it in before this setup ran, so it became the first person, and people who sign in now wait for approval. Make the real owner with \`bun cli/selfhost.ts owner <email>\` (or the owner step of \`miso provision\`), which also takes the seat back.`)
+    log(`⚠ ${email} (${role}) is the owner: the app signed it in before this setup ran, so it became the first person, and people who sign in now wait for approval. Make the real owner with \`bun cli/selfhost.ts owner <email>\` (or the owner step of \`tamari provision\`), which also takes the seat back.`)
     return false
   }
   log(`✓ ${email} (${role})`)
@@ -103,8 +103,8 @@ export async function serviceAccount(c: SetupClients, email: string, role: 'memb
 
 /** The account space code runs as, and the vault account. False while one of them holds the owner seat. */
 export async function serviceAccounts(c: SetupClients, log: Log = console.log): Promise<boolean> {
-  const spaces = await serviceAccount(c, MISO_SPACES_EMAIL, 'member', log)
-  const vault = await serviceAccount(c, MISO_VAULT_EMAIL, 'service', log)
+  const spaces = await serviceAccount(c, SPACES_EMAIL, 'member', log)
+  const vault = await serviceAccount(c, VAULT_EMAIL, 'service', log)
   return spaces && vault
 }
 

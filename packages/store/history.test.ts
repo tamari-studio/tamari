@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 
-import { resetDtoAccessTokenForTest } from '@miso/dto-core/session'
+import { resetDtoAccessTokenForTest } from '@tamari/dto-core/session'
 import { collection, resetStoreClientForTest } from './index'
 
 const KEYS = [
   'SUPABASE_URL',
   'SUPABASE_PUBLISHABLE_KEY',
+  'TAMARI_DTO_ACCESS_TOKEN',
+  'TAMARI_DTO_SESSION_URL',
+  'TAMARI_CALLER_ID',
+  'TAMARI_SPACE_ID',
   'MISO_DTO_ACCESS_TOKEN',
-  'MISO_DTO_SESSION_URL',
   'MISO_CALLER_ID',
   'MISO_SPACE_ID'
 ]
@@ -38,7 +41,7 @@ beforeEach(() => {
   for (const k of KEYS) ((saved[k] = process.env[k]), delete process.env[k])
   process.env.SUPABASE_URL = 'https://proj.supabase.co'
   process.env.SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test'
-  process.env.MISO_DTO_ACCESS_TOKEN = 'tok-hosted'
+  process.env.TAMARI_DTO_ACCESS_TOKEN = 'tok-hosted'
 })
 afterEach(() => {
   for (const k of KEYS) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k])
@@ -49,7 +52,7 @@ afterEach(() => {
 const stored = { key: 'b1', data: { n: 1 }, space_id: null, created_at: '2026-11-01T10:00:00Z', updated_at: '2026-11-02T10:00:00Z' }
 
 test('a write names the member behind the call, so the history can', async () => {
-  process.env.MISO_CALLER_ID = ANNA
+  process.env.TAMARI_CALLER_ID = ANNA
   const rest = fakeRest({ 'POST records': stored })
   try {
     const budget = collection('budget-lines')
@@ -57,7 +60,28 @@ test('a write names the member behind the call, so the history can', async () =>
     await budget.putMany([{ key: 'b2', data: { n: 2 } }])
     await budget.remove('b1')
     expect(rest.calls.map(c => c.method)).toEqual(['POST', 'POST', 'DELETE'])
-    for (const call of rest.calls) expect(call.headers.get('x-miso-caller')).toBe(ANNA)
+    // The database's change-history trigger reads x-miso-caller (a migration that has run can't
+    // change), so it is sent under that name and under the new one.
+    for (const call of rest.calls) {
+      expect(call.headers.get('x-miso-caller')).toBe(ANNA)
+      expect(call.headers.get('x-tamari-caller')).toBe(ANNA)
+    }
+  } finally {
+    rest.restore()
+  }
+})
+
+test('the old MISO_* env names still work: token, caller and space', async () => {
+  delete process.env.TAMARI_DTO_ACCESS_TOKEN
+  process.env.MISO_DTO_ACCESS_TOKEN = 'tok-old'
+  process.env.MISO_CALLER_ID = ANNA
+  process.env.MISO_SPACE_ID = 'finance'
+  const rest = fakeRest({ 'POST records': stored })
+  try {
+    await collection('budget-lines').put('b1', { n: 1 })
+    expect(rest.calls[0]!.headers.get('x-miso-caller')).toBe(ANNA)
+    expect(rest.calls[0]!.headers.get('authorization')).toBe('Bearer tok-old')
+    expect((rest.calls[0]!.body as { space_id?: string }).space_id).toBe('finance')
   } finally {
     rest.restore()
   }
@@ -67,7 +91,7 @@ test('with nobody signed in, a write names nobody, and reads never do', async ()
   const rest = fakeRest({ 'POST records': stored })
   try {
     await collection('budget-lines').put('b1', { n: 1 })
-    process.env.MISO_CALLER_ID = ANNA
+    process.env.TAMARI_CALLER_ID = ANNA
     await collection('budget-lines').list()
     for (const call of rest.calls) expect(call.headers.has('x-miso-caller')).toBe(false)
   } finally {
@@ -118,8 +142,8 @@ test('history of a record nobody changed asks for no names', async () => {
 })
 
 test('restore writes the old data back as a new version', async () => {
-  process.env.MISO_CALLER_ID = ANNA
-  process.env.MISO_SPACE_ID = 'finance'
+  process.env.TAMARI_CALLER_ID = ANNA
+  process.env.TAMARI_SPACE_ID = 'finance'
   const rest = fakeRest({ 'GET change_history': { data: { n: 1 } }, 'POST records': stored })
   try {
     const record = await collection<{ n: number }>('budget-lines').restore('b1', 1)

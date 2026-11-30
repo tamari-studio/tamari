@@ -1,4 +1,4 @@
-// View icons: the app icon ids views declare in `config.icon` (miso's
+// View icons: the app icon ids views declare in `config.icon` (Tamari's
 // lib/app-icons.ts), mapped to Tabler icons. Unknown ids fall back to a file.
 // The same map draws the symbols a space can carry (app/lib/symbols.ts).
 import {
@@ -99,6 +99,8 @@ export function viewIcon(id: string | undefined): TablerIcon {
 // colour like the other sidebar rows. A space with neither gets a folder.
 const SPACE_ICONS: Record<string, TablerIcon> = {
   factory: IconBuildingFactory2,
+  tamari: IconSoup,
+  // Old key: an org repo from before the rename still has the base space in a folder called miso.
   miso: IconSoup,
   vault: IconVault
 }

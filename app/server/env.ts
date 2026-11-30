@@ -11,7 +11,7 @@
 //
 // Inside a call, a key the scope doesn't mention reads through to the real env
 // only if it is in PASS_THROUGH: everything else the deployment holds (mail,
-// cron and OAuth secrets) stays out of space code. Never add MISO_CALLER_*:
+// cron and OAuth secrets) stays out of space code. Never add TAMARI_CALLER_* or MISO_CALLER_*:
 // a deployment value there would make every caller that person.
 import { AsyncLocalStorage } from 'node:async_hooks'
 
@@ -21,9 +21,11 @@ const PASS_THROUGH = new Set([
   'NODE_ENV',
   'TZ',
   'VERCEL_ENV',
+  'TAMARI_DEPLOY_ENV',
   'MISO_DEPLOY_ENV',
   'SUPABASE_URL',
   'SUPABASE_PUBLISHABLE_KEY',
+  'TAMARI_SPACES_EMAIL',
   'MISO_SPACES_EMAIL'
 ])
 

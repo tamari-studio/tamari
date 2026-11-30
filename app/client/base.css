@@ -87,7 +87,7 @@
 
 /* The sign-in and waiting screens: the landing page's periwinkle sky, so going from the site to
    the app feels like one place. Not themed: they show before the organisation's theme loads. */
-.miso-brand-ground {
+.tamari-brand-ground {
   background:
     radial-gradient(75% 65% at 82% 0%, color-mix(in srgb, var(--brand-core) 30%, transparent), transparent),
     radial-gradient(60% 55% at 0% 100%, color-mix(in srgb, var(--brand-sky) 26%, transparent), transparent),
@@ -132,12 +132,12 @@
    corners, like a file folder tab. Its edge continues the sheet's 1px ring
    (the first layer of --shadow-xs), drawn opaque so it doesn't double up
    where it meets that ring. */
-.miso-folder-tab {
+.tamari-folder-tab {
   --tab-r: var(--radius-lg);
   --sheet-edge: color-mix(in srgb, var(--muted), black 6%);
 }
-.miso-folder-tab::before,
-.miso-folder-tab::after {
+.tamari-folder-tab::before,
+.tamari-folder-tab::after {
   content: '';
   position: absolute;
   bottom: 0;
@@ -147,16 +147,16 @@
   --flare: transparent calc(var(--tab-r) - 1.5px), var(--sheet-edge) calc(var(--tab-r) - 1px),
     var(--sheet-edge) calc(var(--tab-r) - 0.5px), var(--background) var(--tab-r);
 }
-.miso-folder-tab::before {
+.tamari-folder-tab::before {
   right: 100%;
   background: radial-gradient(circle at 0 0, var(--flare));
 }
-.miso-folder-tab::after {
+.tamari-folder-tab::after {
   left: 100%;
   background: radial-gradient(circle at 100% 0, var(--flare));
 }
 /* Top and sides, stopping where the flares take over. */
-.miso-folder-tab-edge {
+.tamari-folder-tab-edge {
   position: absolute;
   inset: -1px -1px var(--tab-r);
   border: 1px solid var(--sheet-edge);

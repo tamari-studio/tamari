@@ -41,6 +41,8 @@ function appAs(tier: MemberTier, rules: SpaceAccessRule[] = []) {
   const reports: { days: number; tz: string }[] = []
   const usage: UsageStore = {
     insert: async rows => void inserted.push(rows),
+    // The database's answer under row level security: this person reads the subspace of Open only.
+    seen: async ids => ids.filter(id => id === 'sp-open-sub').map(id => ({ id, folder: null, parent_id: 'sp-open' })),
     report: async (days, tz) => {
       reports.push({ days, tz })
       return emptyReport
@@ -75,6 +77,21 @@ test('stores the events it knows and drops the rest', async () => {
   )
   expect(res.status).toBe(204)
   expect(inserted).toEqual([[{ session_id: session, kind: 'view', space_id: 'sp-open', target: 'view:open/board' }]])
+})
+
+test('an open in a subspace the person can read is stored; one in a space with no readable row is not', async () => {
+  const { app, inserted } = appAs('member')
+  const view = (spaceId: string) => ({ kind: 'view', target: 'widgets', spaceId, sessionId: session })
+  const res = await app.request('/api/usage', post({ events: [view('sp-open-sub'), view('sp-elsewhere'), view('sp-open')] }))
+  expect(res.status).toBe(204)
+  expect(inserted).toEqual([[
+    { session_id: session, kind: 'view', space_id: 'sp-open-sub', target: 'widgets' },
+    { session_id: session, kind: 'view', space_id: 'sp-open', target: 'widgets' }
+  ]])
+  // The subspace goes with its parent: hidden when a rule hides Open from this member.
+  const ruled = appAs('member', [{ spaceId: 'sp-open', tiers: ['admin'] }])
+  await ruled.app.request('/api/usage', post({ events: [view('sp-open-sub')] }))
+  expect(ruled.inserted).toEqual([])
 })
 
 test('a space rule from the Space access page counts too', async () => {

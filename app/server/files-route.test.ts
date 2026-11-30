@@ -33,8 +33,8 @@ test('a served .svg runs no script as the app: sandboxed, no scripts, type as se
   expect(res.headers.get('x-content-type-options')).toBe('nosniff')
 })
 
-test("a space's code under .miso/ is never served as a file", async () => {
-  mkdirSync(join(root, 'workspaces', 'acme', '.miso', 'views'), { recursive: true })
-  writeFileSync(join(root, 'workspaces', 'acme', '.miso', 'views', 'x.svg'), '<svg/>')
-  expect((await app.request('/api/files/acme/.miso/views/x.svg')).status).toBe(404)
+test("a space's code under .tamari/ is never served as a file", async () => {
+  mkdirSync(join(root, 'workspaces', 'acme', '.tamari', 'views'), { recursive: true })
+  writeFileSync(join(root, 'workspaces', 'acme', '.tamari', 'views', 'x.svg'), '<svg/>')
+  expect((await app.request('/api/files/acme/.tamari/views/x.svg')).status).toBe(404)
 })

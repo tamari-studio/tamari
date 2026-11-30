@@ -2,13 +2,15 @@
 // spaces this repo ships. The MCP write tools run the same checks on every file they take.
 // Only the shipped folders: an org's own spaces may be linked into workspaces/.
 import { expect, test } from 'bun:test'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { usesOtherIcons, widgetScrolls } from '../app/lib/space-design'
+import { spaceDirName } from '../app/lib/space-dir'
 
 const ROOT = join(import.meta.dir, '..')
 const SPACES = [
-  ...['factory', 'miso', 'vault'].map(s => `workspaces/${s}`),
+  // The base space is `workspaces/tamari` (`workspaces/miso` before the rename).
+  ...['factory', 'tamari', 'miso', 'vault'].map(s => `workspaces/${s}`).filter(dir => existsSync(join(ROOT, dir))),
   ...readdirSync(join(ROOT, 'template/spaces')).map(s => `template/spaces/${s}`)
 ]
 
@@ -22,7 +24,7 @@ function tsx(dir: string): string[] {
   }
 }
 
-const files = SPACES.flatMap(s => ['views', 'widgets', 'ui'].flatMap(d => tsx(`${s}/.miso/${d}`)))
+const files = SPACES.flatMap(s => ['views', 'widgets', 'ui'].flatMap(d => tsx(`${s}/${spaceDirName(join(ROOT, s))}/${d}`)))
 const read = (f: string) => readFileSync(join(ROOT, f), 'utf8')
 
 test('finds the shipped spaces', () => {

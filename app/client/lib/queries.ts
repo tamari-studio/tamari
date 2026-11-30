@@ -11,7 +11,9 @@ import type {
   CatalogApplet,
   Connector,
   ConnectorInput,
+  ConnectorKind,
   ConnectorPatch,
+  ConnectorScope,
   DataUse,
   Department,
   FeedbackInput,
@@ -25,6 +27,7 @@ import type {
   OrgSettings,
   RecordCollection,
   SharedRecord,
+  ReasonCode,
   Space,
   SpaceAccessChange,
   SpaceAccessResponse,
@@ -49,6 +52,7 @@ export const keys = {
   catalog: ['catalog'] as const,
   manifest: ['manifest'] as const,
   connectors: ['connectors'] as const,
+  signInKinds: ['connector-sign-in'] as const,
   me: ['me'] as const,
   members: ['members'] as const,
   departments: ['departments'] as const,
@@ -132,8 +136,11 @@ export type ProposalAction = 'approve' | 'reject' | 'withdraw'
 export function useDecideProposal() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, action, reason }: { id: string; action: ProposalAction; reason?: string }) =>
-      api<{ status: string; errors?: string }>(`/api/proposals/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: reason === undefined ? {} : { reason } }),
+    mutationFn: ({ id, action, reason, reasonCode }: { id: string; action: ProposalAction; reason?: string; reasonCode?: ReasonCode }) =>
+      api<{ status: string; errors?: string }>(`/api/proposals/${encodeURIComponent(id)}/${action}`, {
+        method: 'POST',
+        body: { ...(reason === undefined ? {} : { reason }), ...(reasonCode === undefined ? {} : { reasonCode }) }
+      }),
     onSettled: async (_data, _err, { action }) => {
       await qc.invalidateQueries({ queryKey: keys.proposals })
       if (action === 'approve') await Promise.all([qc.invalidateQueries({ queryKey: keys.workspace }), qc.invalidateQueries({ queryKey: keys.catalog })])
@@ -387,6 +394,24 @@ export function useApplets(): Map<string, CatalogApplet> {
 
 export function useConnectors() {
   return useQuery({ queryKey: keys.connectors, queryFn: () => api<Connector[]>('/api/connectors') })
+}
+
+// The kinds this server can connect by signing in (a provider's client is set up). Fixed per
+// deployment, so it is asked once.
+export function useSignInKinds() {
+  return useQuery({
+    queryKey: keys.signInKinds,
+    queryFn: async () => new Set((await api<{ kinds: ConnectorKind[] }>('/api/connectors/sign-in')).kinds),
+    staleTime: Infinity
+  })
+}
+
+// Asks for the provider's consent page; the browser goes there and comes back to `returnTo`.
+export function useStartConnect() {
+  return useMutation({
+    mutationFn: (input: { kind: ConnectorKind; scope: ConnectorScope; returnTo?: string; grantSpaceId?: string }) =>
+      api<{ url: string }>('/api/connectors/oauth/start', { method: 'POST', body: input })
+  })
 }
 
 export function useDataMap() {
@@ -654,10 +679,18 @@ export function useUpdateConnector() {
     onMutate: async ({ id, patch }) => {
       await qc.cancelQueries({ queryKey: keys.connectors })
       const previous = qc.getQueryData<Connector[]>(keys.connectors)
-      if (previous && patch.disabledSpaceIds) {
+      if (previous && (patch.disabledSpaceIds || patch.grantedSpaceIds)) {
         qc.setQueryData(
           keys.connectors,
-          previous.map(c => (c.id === id ? { ...c, disabledSpaceIds: patch.disabledSpaceIds! } : c))
+          previous.map(c =>
+            c.id === id
+              ? {
+                  ...c,
+                  ...(patch.disabledSpaceIds ? { disabledSpaceIds: patch.disabledSpaceIds } : {}),
+                  ...(patch.grantedSpaceIds ? { grantedSpaceIds: patch.grantedSpaceIds } : {})
+                }
+              : c
+          )
         )
       }
       return { previous }
@@ -695,7 +728,7 @@ export function useLiveUpdates(): void {
       }, 250)
     }
     const channel = supabase
-      .channel('miso-workspace')
+      .channel('tamari-workspace')
       .on('postgres_changes', { event: '*', schema: 'miso', table: 'spaces' }, () => refresh(keys.workspace))
       .on('postgres_changes', { event: '*', schema: 'miso', table: 'tabs' }, () => refresh(keys.workspace))
       .on('postgres_changes', { event: '*', schema: 'miso', table: 'space_layouts' }, () => refresh(keys.workspace))

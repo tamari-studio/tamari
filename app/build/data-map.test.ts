@@ -80,7 +80,7 @@ const root = mkdtempSync(join(tmpdir(), 'data-map-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 function put(folder: string, rel: string, source: string) {
-  const path = join(root, 'workspaces', folder, '.miso', rel)
+  const path = join(root, 'workspaces', folder, '.tamari', rel)
   mkdirSync(join(path, '..'), { recursive: true })
   writeFileSync(path, source)
 }
@@ -89,7 +89,7 @@ put('dto', 'views/people.server.ts', `await db.schema('core').from('person').sel
 put('dto', 'views/audit.server.ts', `await db.from('person').select(); await db.rpc('audit_log_list')`)
 put('dto', 'views/people.server.test.ts', `await db.from('only_in_a_test').select()`)
 put('management', 'lib/store.ts', `const s = collection('kpi-snapshots'); await db.from('person').select()`)
-put('management', 'widgets/scoreboard.server.ts', `const s = collection('kpi-snapshots'); const hosted = process.env.MISO_HOSTED`)
+put('management', 'widgets/scoreboard.server.ts', `const s = collection('kpi-snapshots'); const hosted = process.env.TAMARI_HOSTED`)
 const dataMap = scanDataMap(root, catalog)
 
 test('one entry per source and space, with the views and widgets that name it', () => {

@@ -30,13 +30,13 @@ const log = (dir: string) => Bun.spawnSync(['git', 'log', '--format=%s'], { cwd:
 
 const shell = join(root, 'shell')
 const volume = join(root, 'volume')
-put(join(shell, 'workspaces', 'miso', '.miso', 'views', 'home.tsx'), 'v1')
-put(join(shell, 'workspaces', 'vault', '.miso', 'views', 'notes.tsx'), 'v1')
-put(join(shell, 'spaces.json'), spacesFile('miso'))
+put(join(shell, 'workspaces', 'tamari', '.tamari', 'views', 'home.tsx'), 'v1')
+put(join(shell, 'workspaces', 'vault', '.tamari', 'views', 'notes.tsx'), 'v1')
+put(join(shell, 'spaces.json'), spacesFile('tamari'))
 mkdirSync(volume)
 
 test('the shipped folders are the folders in the image copy, and none without one', () => {
-  expect(shippedFolders(shell)).toEqual(['miso', 'vault'])
+  expect(shippedFolders(shell)).toEqual(['tamari', 'vault'])
   expect(shippedFolders(join(root, 'nowhere'))).toEqual([])
 })
 
@@ -44,8 +44,8 @@ test('a first start fills an empty volume and commits it once', () => {
   initRepo(volume)
   updateShipped(volume, shell)
   expect(commit(volume, 'Spaces as installed')).toBe(true)
-  expect(readFileSync(join(volume, 'miso', '.miso', 'views', 'home.tsx'), 'utf8')).toBe('v1')
-  expect(JSON.parse(readFileSync(join(volume, 'spaces.json'), 'utf8')).spaces.map((s: { folder: string }) => s.folder)).toEqual(['miso'])
+  expect(readFileSync(join(volume, 'tamari', '.tamari', 'views', 'home.tsx'), 'utf8')).toBe('v1')
+  expect(JSON.parse(readFileSync(join(volume, 'spaces.json'), 'utf8')).spaces.map((s: { folder: string }) => s.folder)).toEqual(['tamari'])
   expect(readFileSync(join(volume, '.gitignore'), 'utf8')).toContain('node_modules/')
   // Nothing changed since: no second commit.
   expect(commit(volume, 'Shell update', updateShipped(volume, shell))).toBe(false)
@@ -54,45 +54,45 @@ test('a first start fills an empty volume and commits it once', () => {
 
 test('a shell update replaces shipped folders, keeps company folders and their spaces.json order', () => {
   // The company adds a space before the shipped one, and edits inside a shipped folder.
-  put(join(volume, 'acme', '.miso', 'views', 'home.tsx'), 'ours')
-  writeFileSync(join(volume, 'spaces.json'), spacesFile('acme', 'miso'))
-  put(join(volume, 'miso', '.miso', 'views', 'extra.tsx'), 'not shipped')
+  put(join(volume, 'acme', '.tamari', 'views', 'home.tsx'), 'ours')
+  writeFileSync(join(volume, 'spaces.json'), spacesFile('acme', 'tamari'))
+  put(join(volume, 'tamari', '.tamari', 'views', 'extra.tsx'), 'not shipped')
   commit(volume, 'Company edits')
   // A new image: a changed shipped file and a new shipped space.
-  put(join(shell, 'workspaces', 'miso', '.miso', 'views', 'home.tsx'), 'v2')
-  put(join(shell, 'spaces.json'), spacesFile('miso', 'vault'))
+  put(join(shell, 'workspaces', 'tamari', '.tamari', 'views', 'home.tsx'), 'v2')
+  put(join(shell, 'spaces.json'), spacesFile('tamari', 'vault'))
 
   expect(commit(volume, 'Shell update', updateShipped(volume, shell))).toBe(true)
-  expect(readFileSync(join(volume, 'miso', '.miso', 'views', 'home.tsx'), 'utf8')).toBe('v2')
-  expect(() => readFileSync(join(volume, 'miso', '.miso', 'views', 'extra.tsx'))).toThrow()
-  expect(readFileSync(join(volume, 'acme', '.miso', 'views', 'home.tsx'), 'utf8')).toBe('ours')
-  expect(JSON.parse(readFileSync(join(volume, 'spaces.json'), 'utf8')).spaces.map((s: { folder: string }) => s.folder)).toEqual(['acme', 'miso', 'vault'])
+  expect(readFileSync(join(volume, 'tamari', '.tamari', 'views', 'home.tsx'), 'utf8')).toBe('v2')
+  expect(() => readFileSync(join(volume, 'tamari', '.tamari', 'views', 'extra.tsx'))).toThrow()
+  expect(readFileSync(join(volume, 'acme', '.tamari', 'views', 'home.tsx'), 'utf8')).toBe('ours')
+  expect(JSON.parse(readFileSync(join(volume, 'spaces.json'), 'utf8')).spaces.map((s: { folder: string }) => s.folder)).toEqual(['acme', 'tamari', 'vault'])
   expect(log(volume)).toEqual(['Shell update', 'Company edits', 'Spaces as installed'])
 })
 
 test('a company change that is not committed stays out of the shell-update commit', () => {
-  put(join(volume, 'acme', '.miso', 'views', 'draft.tsx'), 'work in progress')
-  put(join(shell, 'workspaces', 'vault', '.miso', 'views', 'notes.tsx'), 'v2')
+  put(join(volume, 'acme', '.tamari', 'views', 'draft.tsx'), 'work in progress')
+  put(join(shell, 'workspaces', 'vault', '.tamari', 'views', 'notes.tsx'), 'v2')
   expect(commit(volume, 'Shell update 2', updateShipped(volume, shell))).toBe(true)
   const files = Bun.spawnSync(['git', 'show', '--name-only', '--format=', 'HEAD'], { cwd: volume }).stdout.toString().trim()
-  expect(files).toBe('vault/.miso/views/notes.tsx')
+  expect(files).toBe('vault/.tamari/views/notes.tsx')
 })
 
 test('a seed adds its own folders and entries to a new volume, and never a shipped or existing one', () => {
   const seed = join(root, 'seed')
   const fresh = join(root, 'fresh')
-  put(join(seed, 'workspaces', 'agency', '.miso', 'views', 'clients.tsx'), 'sample')
-  put(join(seed, 'workspaces', 'miso', '.miso', 'views', 'home.tsx'), 'not the shell')
+  put(join(seed, 'workspaces', 'agency', '.tamari', 'views', 'clients.tsx'), 'sample')
+  put(join(seed, 'workspaces', 'tamari', '.tamari', 'views', 'home.tsx'), 'not the shell')
   // Not a plain folder name: never copied, its entry never added.
-  put(join(seed, 'workspaces', 'bad name', '.miso', 'views', 'x.tsx'), 'x')
-  put(join(seed, 'workspaces', '.hidden', '.miso', 'views', 'x.tsx'), 'x')
-  put(join(seed, 'spaces.json'), spacesFile('agency', 'miso', 'bad name', '.hidden'))
+  put(join(seed, 'workspaces', 'bad name', '.tamari', 'views', 'x.tsx'), 'x')
+  put(join(seed, 'workspaces', '.hidden', '.tamari', 'views', 'x.tsx'), 'x')
+  put(join(seed, 'spaces.json'), spacesFile('agency', 'tamari', 'bad name', '.hidden'))
   mkdirSync(fresh)
   initRepo(fresh)
   updateShipped(fresh, shell)
   expect(addSeed(fresh, seed, shell)).toEqual(['agency'])
-  expect(readFileSync(join(fresh, 'agency', '.miso', 'views', 'clients.tsx'), 'utf8')).toBe('sample')
-  expect(readFileSync(join(fresh, 'miso', '.miso', 'views', 'home.tsx'), 'utf8')).not.toBe('not the shell')
+  expect(readFileSync(join(fresh, 'agency', '.tamari', 'views', 'clients.tsx'), 'utf8')).toBe('sample')
+  expect(readFileSync(join(fresh, 'tamari', '.tamari', 'views', 'home.tsx'), 'utf8')).not.toBe('not the shell')
   const folders = JSON.parse(readFileSync(join(fresh, 'spaces.json'), 'utf8')).spaces.map((s: { folder: string }) => s.folder)
   expect(folders.filter((f: string) => f === 'agency')).toEqual(['agency'])
   // Again: the folder is there now, so nothing is added twice.

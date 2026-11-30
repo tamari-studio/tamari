@@ -68,10 +68,10 @@ beforeEach(() => {
   dir = join(root, `v${n++}`)
   mkdirSync(dir)
   put(join(dir, 'spaces.json'), JSON.stringify({ spaces: [{ folder: 'acme', id: 'acme-1', slug: 'acme' }] }))
-  put(join(dir, 'acme', '.miso', 'views', 'home.tsx'), 'v1')
-  put(join(dir, 'acme', '.miso', 'views', 'old.tsx'), 'old')
-  put(join(dir, 'acme', '.miso', 'styles.css'), '@plugin "x";')
-  put(join(dir, 'acme', '.miso', '.workspace.json'), '{"name":"Acme"}')
+  put(join(dir, 'acme', '.tamari', 'views', 'home.tsx'), 'v1')
+  put(join(dir, 'acme', '.tamari', 'views', 'old.tsx'), 'old')
+  put(join(dir, 'acme', '.tamari', 'styles.css'), '@plugin "x";')
+  put(join(dir, 'acme', '.tamari', '.workspace.json'), '{"name":"Acme"}')
   initRepo(dir)
   commit(dir, 'start')
 })
@@ -103,14 +103,14 @@ test('a copy holds the live files as committed, a draft name, and its starting c
   const copy = await memberChange([{ path: 'views/home.tsx', content: 'v2' }])
   expect(copy).toMatchObject({ draft: true, createdBy: 'u-mo', draftOf: 'acme', baseCommit: head })
   expect(copy.folder).toMatch(/^acme--draft-[0-9a-f]{6}$/)
-  expect(read(`${copy.folder}/.miso/views/home.tsx`)).toBe('v2')
-  expect(read(`${copy.folder}/.miso/views/old.tsx`)).toBe('old')
-  expect(JSON.parse(read(`${copy.folder}/.miso/.workspace.json`)).name).toBe('Acme (your draft)')
-  expect(read('acme/.miso/views/home.tsx')).toBe('v1')
+  expect(read(`${copy.folder}/.tamari/views/home.tsx`)).toBe('v2')
+  expect(read(`${copy.folder}/.tamari/views/old.tsx`)).toBe('old')
+  expect(JSON.parse(read(`${copy.folder}/.tamari/.workspace.json`)).name).toBe('Acme (your draft)')
+  expect(read('acme/.tamari/views/home.tsx')).toBe('v1')
 })
 
 test('a copy is refused while the live space has changes nobody committed', () => {
-  put(join(dir, 'acme', '.miso', 'views', 'home.tsx'), 'dirty')
+  put(join(dir, 'acme', '.tamari', 'views', 'home.tsx'), 'dirty')
   expect(() => writeCopy(acme(), planCopy(acme(), dir), 'u-mo', dir)).toThrow(FileRefusal)
 })
 
@@ -125,12 +125,12 @@ test('approving copies the draft over the live space, deletes what it deleted, a
 
   const result = await approveProposal({ db, dir, waitForBuild: ok, askForBuild: noBuild }, { id: sent.id, adminId: 'u-admin' })
   expect(result.status).toBe('approved')
-  expect(read('acme/.miso/views/home.tsx')).toBe('v2')
-  expect(read('acme/.miso/views/new.tsx')).toBe('new')
-  expect(existsSync(join(dir, 'acme/.miso/views/old.tsx'))).toBe(false)
+  expect(read('acme/.tamari/views/home.tsx')).toBe('v2')
+  expect(read('acme/.tamari/views/new.tsx')).toBe('new')
+  expect(existsSync(join(dir, 'acme/.tamari/views/old.tsx'))).toBe(false)
   // Dot files and files the member couldn't write stay as the live space has them.
-  expect(read('acme/.miso/.workspace.json')).toBe('{"name":"Acme"}')
-  expect(read('acme/.miso/styles.css')).toBe('@plugin "x";')
+  expect(read('acme/.tamari/.workspace.json')).toBe('{"name":"Acme"}')
+  expect(read('acme/.tamari/styles.css')).toBe('@plugin "x";')
   expect(existsSync(join(dir, copy.folder))).toBe(false)
   expect(readSpacesFile(dir).map(s => s.folder)).toEqual(['acme'])
   expect(Bun.spawnSync(['git', 'log', '-1', '--format=%an <%ae>|%s'], { cwd: dir }).stdout.toString().trim()).toBe('Mo Member <mo@example.com>|Better home')
@@ -147,10 +147,10 @@ test('a live space that changed since the copy makes the proposal out of date, a
   const copy = await memberChange([{ path: 'views/home.tsx', content: 'v2' }])
   const { db, rows } = fakeDb()
   const sent = await submitProposal({ db, dir }, { entry: copy, userId: 'u-mo', author: mo, summary: 'Better home' })
-  put(join(dir, 'acme', '.miso', 'views', 'home.tsx'), 'admin edit')
+  put(join(dir, 'acme', '.tamari', 'views', 'home.tsx'), 'admin edit')
   commit(dir, 'admin edit', ['acme'])
   expect(await approveProposal({ db, dir, waitForBuild: ok, askForBuild: noBuild }, { id: sent.id, adminId: 'u-admin' })).toEqual({ status: 'out of date' })
-  expect(read('acme/.miso/views/home.tsx')).toBe('admin edit')
+  expect(read('acme/.tamari/views/home.tsx')).toBe('admin edit')
   expect(rows[0].status).toBe('out_of_date')
 })
 
@@ -158,10 +158,10 @@ test('a draft changed after it was sent is not approved', async () => {
   const copy = await memberChange([{ path: 'views/home.tsx', content: 'v2' }])
   const { db } = fakeDb()
   const sent = await submitProposal({ db, dir }, { entry: copy, userId: 'u-mo', author: mo, summary: 'Better home' })
-  put(join(dir, copy.folder, '.miso', 'views', 'home.tsx'), 'sneaky')
+  put(join(dir, copy.folder, '.tamari', 'views', 'home.tsx'), 'sneaky')
   commit(dir, 'sneaky', [copy.folder])
   await expect(approveProposal({ db, dir, waitForBuild: ok, askForBuild: noBuild }, { id: sent.id, adminId: 'u-admin' })).rejects.toThrow('changed after it was sent')
-  expect(read('acme/.miso/views/home.tsx')).toBe('v1')
+  expect(read('acme/.tamari/views/home.tsx')).toBe('v1')
 })
 
 test('a failed build puts everything back and the proposal stays open', async () => {
@@ -169,8 +169,8 @@ test('a failed build puts everything back and the proposal stays open', async ()
   const { db, rows, rpcs } = fakeDb()
   const sent = await submitProposal({ db, dir }, { entry: copy, userId: 'u-mo', author: mo, summary: 'Better home' })
   expect(await approveProposal({ db, dir, waitForBuild: broken, askForBuild: noBuild }, { id: sent.id, adminId: 'u-admin' })).toEqual({ status: 'put back', errors: 'boom' })
-  expect(read('acme/.miso/views/home.tsx')).toBe('v1')
-  expect(read(`${copy.folder}/.miso/views/home.tsx`)).toBe('v2')
+  expect(read('acme/.tamari/views/home.tsx')).toBe('v1')
+  expect(read(`${copy.folder}/.tamari/views/home.tsx`)).toBe('v2')
   expect(rows[0].status).toBe('open')
   expect(rpcs.map(r => r.fn)).toEqual(['sync_spaces'])
 })
@@ -183,16 +183,44 @@ test('one open proposal per draft; reject needs a reason; only the author withdr
   await expect(submitProposal({ db, dir }, { entry: copy, userId: 'u-other', author: mo, summary: 'Mine' })).rejects.toThrow('your own drafts')
   await expect(rejectProposal({ db }, { id: sent.id, adminId: 'u-admin', reason: '  ' })).rejects.toThrow('why')
   await expect(withdrawProposal({ db }, { id: sent.id, userId: 'u-admin' })).rejects.toThrow('Only the author')
+  // A code that is not on the list, and "other" with nothing said, are refused before anything is saved.
+  await expect(rejectProposal({ db }, { id: sent.id, adminId: 'u-admin', reason: 'x', reasonCode: 'boring' })).rejects.toThrow('one of: duplicate')
+  await expect(rejectProposal({ db }, { id: sent.id, adminId: 'u-admin', reason: '', reasonCode: 'other' })).rejects.toThrow('why')
+  expect(rows[0].status).toBe('open')
   await rejectProposal({ db }, { id: sent.id, adminId: 'u-admin', reason: 'Use the kit' })
   expect(rows[0]).toMatchObject({ status: 'rejected', reason: 'Use the kit' })
+  // Words only: no code is written, so a database from before the column takes it.
+  expect('reason_code' in rows[0]).toBe(false)
   await expect(approveProposal({ db, dir, waitForBuild: ok, askForBuild: noBuild }, { id: sent.id, adminId: 'u-admin' })).rejects.toThrow('decided or withdrawn')
+})
+
+test('one click rejects with a code alone, and an agent says so with the evidence it rests on', async () => {
+  const copy = await memberChange([{ path: 'views/home.tsx', content: 'v2' }])
+  const { db, rows } = fakeDb()
+  const from = { entry: copy, userId: 'u-mo', author: mo, summary: 'Swap board' }
+  await expect(submitProposal({ db, dir }, { ...from, origin: 'robot' })).rejects.toThrow('origin')
+  for (const evidence of ['E1', [], [7], ['  '], Array.from({ length: 21 }, () => 'x')]) {
+    await expect(submitProposal({ db, dir }, { ...from, origin: 'agent', evidence })).rejects.toThrow('evidence is 1 to 20')
+  }
+  expect(rows).toEqual([])
+  const sent = await submitProposal({ db, dir }, { ...from, origin: 'agent', evidence: [' 40 changes\nby 3 people ', 'y'.repeat(400)] })
+  expect(rows[0]).toMatchObject({ origin: 'agent', evidence: ['40 changes by 3 people', 'y'.repeat(300)] })
+
+  await rejectProposal({ db }, { id: sent.id, adminId: 'u-admin', reason: undefined, reasonCode: 'duplicate' })
+  expect(rows[0]).toMatchObject({ status: 'rejected', reason: null, reason_code: 'duplicate' })
+
+  // A person's proposal names neither column, and a code with words keeps both.
+  const again = await submitProposal({ db, dir }, from)
+  expect('origin' in rows[1] || 'evidence' in rows[1]).toBe(false)
+  await rejectProposal({ db }, { id: again.id, adminId: 'u-admin', reason: ' Reads salaries ', reasonCode: 'access' })
+  expect(rows[1]).toMatchObject({ reason: 'Reads salaries', reason_code: 'access' })
 })
 
 test('publishing a draft space drops its draft mark and asks the database for its visibility', async () => {
   const file = JSON.parse(read('spaces.json'))
   file.spaces.push({ folder: 'mine', id: 'mine-1', slug: 'mine', draft: true, createdBy: 'u-mo' })
   put(join(dir, 'spaces.json'), JSON.stringify(file))
-  put(join(dir, 'mine', '.miso', 'views', 'a.tsx'), 'a')
+  put(join(dir, 'mine', '.tamari', 'views', 'a.tsx'), 'a')
   commit(dir, 'mine')
   const { db, rpcs } = fakeDb()
   const entry = readSpacesFile(dir).find(s => s.folder === 'mine')!
@@ -212,21 +240,21 @@ test('a proposal too long to show in full is not approved', async () => {
   const sent = await submitProposal({ db, dir }, { entry: copy, userId: 'u-mo', author: mo, summary: 'Huge' })
   expect(diffOf(sent, dir).cut).toBe(true)
   await expect(approveProposal({ db, dir, waitForBuild: ok, askForBuild: noBuild }, { id: sent.id, adminId: 'u-admin' })).rejects.toThrow("can't be approved")
-  expect(existsSync(join(dir, 'acme/.miso/views/a.tsx'))).toBe(false)
+  expect(existsSync(join(dir, 'acme/.tamari/views/a.tsx'))).toBe(false)
 })
 
 test('a publication is not approved with files nobody committed, and a retry after a failed database step finishes it', async () => {
   const file = JSON.parse(read('spaces.json'))
   file.spaces.push({ folder: 'mine', id: 'mine-1', slug: 'mine', draft: true, createdBy: 'u-mo' })
   put(join(dir, 'spaces.json'), JSON.stringify(file))
-  put(join(dir, 'mine', '.miso', 'views', 'a.tsx'), 'a')
+  put(join(dir, 'mine', '.tamari', 'views', 'a.tsx'), 'a')
   commit(dir, 'mine')
   const { db, rows } = fakeDb()
   const entry = readSpacesFile(dir).find(s => s.folder === 'mine')!
   const sent = await submitProposal({ db, dir }, { entry, userId: 'u-mo', author: mo, summary: 'Share', visibility: 'everyone' })
-  put(join(dir, 'mine', '.miso', 'views', 'unseen.tsx'), 'never reviewed')
+  put(join(dir, 'mine', '.tamari', 'views', 'unseen.tsx'), 'never reviewed')
   await expect(approveProposal({ db, dir, waitForBuild: ok, askForBuild: noBuild }, { id: sent.id, adminId: 'u-admin' })).rejects.toThrow('changed after it was sent')
-  rmSync(join(dir, 'mine', '.miso', 'views', 'unseen.tsx'))
+  rmSync(join(dir, 'mine', '.tamari', 'views', 'unseen.tsx'))
   // An earlier try committed the spaces.json step, then the database step failed.
   applyPublish('mine', dir)
   commit(dir, 'published', ['spaces.json'])

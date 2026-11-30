@@ -93,4 +93,4 @@ The build agent writes one small adapter for the person's service: given a KPI's
 
 Weekly periods, role-based permissions beyond Space access, alerts by email or chat, forecasting, several currencies, targets that change inside a period, an AI summary, and importing many KPIs from a file.
 
-Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .miso/ui/kit.tsx and use its components.
+Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .tamari/ui/kit.tsx and use its components.

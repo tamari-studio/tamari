@@ -83,4 +83,4 @@ Named settings on the Connectors page. The space works fully on its own shared r
 
 Writing or submitting applications, reminders by email, contact persons at funders, scheduled refreshes of the feed, AI scoring of fit (the score stays rule based), currency conversion, document storage, and permissions inside the space.
 
-Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .miso/ui/kit.tsx and use its components.
+Build it with your coding agent: read README.md ("Rules for space code") and docs/space-design.md first, copy .tamari/ui/kit.tsx and use its components.

@@ -1,16 +1,16 @@
 // Starter templates: a first space for a kind of team (template/spaces/<type>/) and a few vault
 // notes to go with it (template/vault-starters/<type>/). See template/README.md.
 //
-//   miso template list [--community]
-//   miso template add <type> [--as <folder>] [--vault <folder>]
-//   miso template add <name> --community [--as <folder>]
+//   tamari template list [--community]
+//   tamari template add <type> [--as <folder>] [--vault <folder>]
+//   tamari template add <name> --community [--as <folder>]
 //
 // `--community` reads community/ (spaces other people can try: working ones and blueprints) instead
 // of template/spaces/. See community/README.md.
 //
 // `add` copies the space next to the other spaces and lists it in spaces.json. It works in both
 // layouts: a clone of this repo (workspaces/ and spaces.json at the root) and an org repo
-// (.miso/spaces/ with its own spaces.json). It never overwrites: an existing folder stops it, and
+// (.tamari/spaces/ with its own spaces.json). It never overwrites: an existing folder stops it, and
 // a vault note that is already there is kept. Nothing here touches a database; a template keeps
 // its rows in shared records.
 //
@@ -18,7 +18,8 @@
 // can seed a new twin with `addTemplate` without going through the command line.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
-import { findOrgRoot, loadOrg } from './org'
+import { SPACE_DIR_NAMES } from '../app/lib/legacy'
+import { findOrgRoot, loadOrg, orgHome } from './org'
 
 export const TEMPLATES = join(import.meta.dir, '..', 'template')
 export const COMMUNITY = join(import.meta.dir, '..', 'community')
@@ -64,7 +65,7 @@ export function listTemplates(templates = TEMPLATES, community = false): Templat
   const dir = spacesIn(templates, community)
   if (!existsSync(dir)) return []
   return readdirSync(dir)
-    .filter(type => NAME.test(type) && existsSync(join(dir, type, '.miso')) && existsSync(join(dir, type, 'template.json')))
+    .filter(type => NAME.test(type) && SPACE_DIR_NAMES.some(name => existsSync(join(dir, type, name))) && existsSync(join(dir, type, 'template.json')))
     .sort()
     .map(type => {
       const meta = JSON.parse(readFileSync(join(dir, type, 'template.json'), 'utf8')) as Partial<Template>
@@ -80,22 +81,22 @@ export function copiedFiles(template: Template, templates = TEMPLATES): string[]
 }
 
 /**
- * The spaces folder for `from`: the org repo's `.miso/spaces/` when `from` is inside an org repo,
+ * The spaces folder for `from`: the org repo's `.tamari/spaces/` (`.miso/spaces/` in an older repo) when `from` is inside an org repo,
  * else the `workspaces/` of the clone `from` is in.
  */
 export function findTarget(from: string): Target {
   const org = findOrgRoot(from)
   if (org) {
-    const spacesDir = join(org, '.miso', 'spaces')
+    const spacesDir = join(org, orgHome(org).dir, 'spaces')
     const file = join(spacesDir, 'spaces.json')
-    if (!existsSync(file)) throw new Error('.miso/spaces has no spaces.json yet. Run `miso install` (or `miso update`) first: it starts the spaces folder.')
+    if (!existsSync(file)) throw new Error(`${spacesDir} has no spaces.json yet. Run \`tamari install\` (or \`tamari update\`) first: it starts the spaces folder.`)
     return { kind: 'org', root: org, spacesDir, file }
   }
   for (let dir = resolve(from); ; dir = dirname(dir)) {
     if (existsSync(join(dir, 'spaces.json')) && existsSync(join(dir, 'workspaces'))) return { kind: 'clone', root: dir, spacesDir: join(dir, 'workspaces'), file: join(dir, 'spaces.json') }
     if (dirname(dir) === dir) break
   }
-  throw new Error(`No miso install in ${from} or above: run this in an org repo (.miso/miso.yaml) or in a clone of the shell (spaces.json and workspaces/).`)
+  throw new Error(`No Tamari install in ${from} or above: run this in an org repo (.tamari/tamari.yaml) or in a clone of the shell (spaces.json and workspaces/).`)
 }
 
 /** A space name as an address: lowercase ASCII letters, digits and dashes, 40 at most ("Monthly update" → monthly-update). */
@@ -129,7 +130,7 @@ export function addTemplate(type: string, target: Target, options: { as?: string
   const json = JSON.parse(readFileSync(target.file, 'utf8')) as SpacesFile
   if (!Array.isArray(json.spaces)) throw new Error(`${target.file} has no "spaces" list.`)
   if (existsSync(dest) || json.spaces.some(s => s.folder === folder)) {
-    throw new Error(`There is already a space folder "${folder}". Nothing was changed. To add the template next to it, pick another name: miso template add ${type} --as <folder>.`)
+    throw new Error(`There is already a space folder "${folder}". Nothing was changed. To add the template next to it, pick another name: tamari template add ${type} --as <folder>.`)
   }
   const vault = options.vault === undefined ? undefined : resolve(options.vault)
   if (vault !== undefined && !(existsSync(vault) && statSync(vault).isDirectory())) throw new Error(`--vault: ${options.vault} is not a folder.`)
@@ -168,9 +169,9 @@ function option(args: string[], name: string): string | undefined {
   return value
 }
 
-const USAGE = 'usage: miso template list [--community]\n       miso template add <type> [--as <folder>] [--vault <folder>]\n       miso template add <name> --community [--as <folder>]'
+const USAGE = 'usage: tamari template list [--community]\n       tamari template add <type> [--as <folder>] [--vault <folder>]\n       tamari template add <name> --community [--as <folder>]'
 
-/** `miso template …`, run from `cwd`. */
+/** `tamari template …`, run from `cwd`. */
 export function main(args: string[], cwd: string, log: (line: string) => void): void {
   const [action, type] = args
   const community = args.includes('--community')
@@ -178,7 +179,7 @@ export function main(args: string[], cwd: string, log: (line: string) => void): 
     const all = listTemplates(community ? COMMUNITY : TEMPLATES, community)
     const width = Math.max(...all.map(t => t.type.length))
     for (const t of all) log(`${t.type.padEnd(width)}  ${t.title}: the ${t.space} space. ${t.job}${t.notes.length ? ` Plus ${t.notes.length} vault notes.` : ''}`)
-    log(community ? '\nAdd one with: miso template add <name> --community   (community/README.md has the details)' : '\nAdd one with: miso template add <type>   (template/README.md has the details)')
+    log(community ? '\nAdd one with: tamari template add <name> --community   (community/README.md has the details)' : '\nAdd one with: tamari template add <type>   (template/README.md has the details)')
     return
   }
   if (action !== 'add' || !type || type.startsWith('--')) throw new Error(USAGE)
@@ -191,6 +192,6 @@ export function main(args: string[], cwd: string, log: (line: string) => void): 
   const dest = join(target.spacesDir, added.folder)
   if (community && existsSync(join(dest, 'SPACE.md'))) log(`It is a blueprint: ask your coding agent to build it from ${relative(target.root, join(dest, 'SPACE.md'))}.`)
   if (target.kind === 'clone') log(community ? 'Next: under `bun run dev` the app rebuilds by itself. Reload the page: the space is last in the sidebar.' : 'Next: under `bun run dev` the app rebuilds by itself. Reload the page: the space is last in the sidebar. Open it and pick "Try it with examples".')
-  else if (loadOrg(target.root).config.runtime === 'local') log('Next: commit .miso/spaces, then run `miso install` to rebuild and restart the app. The space is last in the sidebar.')
-  else log('Next: commit .miso/spaces and push. The deploy builds it, and the space is last in the sidebar.')
+  else if (loadOrg(target.root).config.runtime === 'local') log(`Next: commit ${relative(target.root, target.spacesDir)}, then run \`tamari install\` to rebuild and restart the app. The space is last in the sidebar.`)
+  else log(`Next: commit ${relative(target.root, target.spacesDir)} and push. The deploy builds it, and the space is last in the sidebar.`)
 }

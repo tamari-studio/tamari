@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { codeError, googleEnabled, linkNotice, sendError, signInCode, withoutLinkParams } from './sign-in'
+import { codeError, googleEnabled, googleQueryParams, linkNotice, sendError, signInCode, withoutLinkParams } from './sign-in'
 
 test('an expired link says so, from the query or the hash', () => {
   const expired = 'That sign-in link has expired or was already used. Send yourself a new one.'
@@ -62,4 +62,10 @@ test('a wrong or used code gets our sentence', () => {
   expect(codeError({ status: 403, code: 'otp_expired', message: 'Token has expired or is invalid' })).toBe(wrong)
   expect(codeError({ status: 429, message: 'rate' })).toBe('Too many tries. Wait a minute, then try again.')
   expect(codeError({ status: 500, message: 'boom' })).toBe('boom')
+})
+
+test('Google gets the domain hint only when there is one', () => {
+  expect(googleQueryParams('acme.com')).toEqual({ hd: 'acme.com', prompt: 'select_account' })
+  expect(googleQueryParams(null)).toEqual({ prompt: 'select_account' })
+  expect(googleQueryParams(undefined)).toEqual({ prompt: 'select_account' })
 })

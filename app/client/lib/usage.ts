@@ -83,7 +83,7 @@ async function send(events: UsageEvent[], keepalive: boolean): Promise<void> {
   })
 }
 
-const SESSION_KEY = 'miso.usage.session'
+const SESSION_KEY = 'tamari.usage.session'
 const UUID = /^[0-9a-f-]{36}$/i
 
 const sessionMemory: Memory = {

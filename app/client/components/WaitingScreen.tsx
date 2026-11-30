@@ -7,7 +7,7 @@ import { Logo } from './Logo'
 
 export function WaitingScreen({ email, checking, onCheck }: { email: string | undefined; checking: boolean; onCheck: () => void }) {
   return (
-    <div className="miso-brand-ground flex min-h-dvh items-center justify-center p-4">
+    <div className="tamari-brand-ground flex min-h-dvh items-center justify-center p-4">
       <div className="flex w-full max-w-sm flex-col gap-5 rounded-2xl bg-background p-7 shadow-2xl">
         <div className="flex flex-col gap-1">
           <h1 className="text-lg">
