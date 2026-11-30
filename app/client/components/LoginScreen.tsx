@@ -6,6 +6,7 @@ import { codeError, googleEnabled, googleQueryParams, sendError, signInCode, sig
 import { getSupabase } from '../runtime/session'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
+import { BrandBackdrop } from './BrandBackdrop'
 import { Logo } from './Logo'
 
 export function LoginScreen({ notice, supabaseUrl, publishableKey }: { notice?: string; supabaseUrl: string; publishableKey: string }) {
@@ -39,7 +40,7 @@ export function LoginScreen({ notice, supabaseUrl, publishableKey }: { notice?: 
   }
 
   return (
-    <div className="tamari-brand-ground flex min-h-dvh items-center justify-center p-4">
+    <BrandBackdrop>
       <div className="flex w-full max-w-sm flex-col gap-5 rounded-2xl bg-background p-7 shadow-2xl">
         <div className="flex flex-col gap-1">
           <h1 className="text-lg">
@@ -132,6 +133,6 @@ export function LoginScreen({ notice, supabaseUrl, publishableKey }: { notice?: 
           </p>
         )}
       </div>
-    </div>
+    </BrandBackdrop>
   )
 }

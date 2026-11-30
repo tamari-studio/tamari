@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.1 (2026-11-30)
+
+What an org notices: the sign-in and waiting screens show the landing page's glass, held still,
+behind the card. Browsers without WebGL keep the gradient. No migrations, no steps for the org.
+
 ## v1.1.0 (2026-11-30)
 
 What an org notices: Tamari can now host an org with its own server code in spaces (public and cron

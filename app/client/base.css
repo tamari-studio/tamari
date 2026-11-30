@@ -85,8 +85,9 @@
   }
 }
 
-/* The sign-in and waiting screens: the landing page's periwinkle sky, so going from the site to
-   the app feels like one place. Not themed: they show before the organisation's theme loads. */
+/* The sign-in and waiting screens: the landing page's hero sky, so going from the site to the app
+   feels like one place. Not themed: they show before the organisation's theme loads. This is what
+   paints first and what stays without WebGL; the page's glass draws over it (BrandBackdrop.tsx). */
 .tamari-brand-ground {
   background:
     radial-gradient(75% 65% at 82% 0%, color-mix(in srgb, var(--brand-core) 30%, transparent), transparent),
