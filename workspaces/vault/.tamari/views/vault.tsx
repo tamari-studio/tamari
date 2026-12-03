@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 
 import { splitNote } from '../lib/frontmatter'
 import { readNote, searchNotes, type Note, type NoteSearch } from '../lib/notes.server'
-import { filterPaths, noteTitle } from '../lib/paths'
+import { filterPaths, linkedNote, noteTitle } from '../lib/paths'
 import { buildTree, countNotes, type FolderNode } from '../lib/tree'
 import { NoteBody } from './_markdown'
 import { ProposeForm } from './_propose'
@@ -23,11 +23,24 @@ export default function Vault() {
 }
 
 function Notes({ notes, truncated }: { notes: string[]; truncated: boolean }) {
-  const [screen, setScreen] = useState<Screen>({ at: 'list' })
+  const known = useMemo(() => new Set(notes), [notes])
+  // A link to one note (`?note=<path>`, as the ⌘K search opens one) starts on that note, and
+  // goes to it when the address changes while this view is open.
+  const [screen, setScreen] = useState<Screen>(() => {
+    const path = linkedNote(location.search, known)
+    return path ? { at: 'note', path } : { at: 'list' }
+  })
+  useEffect(() => {
+    const follow = () => {
+      const path = linkedNote(location.search, known)
+      if (path) setScreen({ at: 'note', path })
+    }
+    window.addEventListener('popstate', follow)
+    return () => window.removeEventListener('popstate', follow)
+  }, [known])
   // Kept here so the search is still there when you come back from a note.
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<string[]>([])
-  const known = useMemo(() => new Set(notes), [notes])
   const toList = () => setScreen({ at: 'list' })
   const openNote = (path: string) => setScreen({ at: 'note', path })
 

@@ -60,7 +60,7 @@ type Row = { task: string; how: string; copy?: string }
 const IN_THE_APP: Row[] = [
   { task: 'Switch space', how: 'Click it in the left sidebar' },
   { task: 'Open another page', how: 'The + next to the tabs (tabs are shared: everyone on the space sees them)' },
-  { task: 'Arrange a dashboard', how: 'Open the Widgets tab, then Edit widgets (the layout is the same for everyone)' },
+  { task: 'Arrange a dashboard', how: 'Open the Widgets tab, drag a widget to move it, or its corner to resize it; the + tile adds one (the layout is the same for everyone)' },
   { task: 'Rename a space, change its font, color or corners', how: 'Settings → Organisation, under your name at the bottom of the sidebar (admins)' },
   { task: 'Add a space without code', how: 'Settings → Organisation, then Add space (admins)' },
   { task: 'Change your name', how: 'Settings → Personal' },

@@ -3,16 +3,18 @@ import { IconAlertTriangle, IconCheck, IconInfoCircle, IconX } from '@tabler/ico
 import { useSyncExternalStore } from 'react'
 import { Button } from '../ui/button'
 
-type Toast = { id: number; tone: 'info' | 'success' | 'error'; message: string }
+type Action = { label: string; run: () => void }
+type Toast = { id: number; tone: 'info' | 'success' | 'error'; message: string; action?: Action }
 
 let toasts: Toast[] = []
 let nextId = 1
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach(l => l())
 
-export function toast(message: string, tone: Toast['tone'] = 'info'): void {
+// `action` adds one button, such as Undo; pressing it also dismisses the toast.
+export function toast(message: string, tone: Toast['tone'] = 'info', action?: Action): void {
   const id = nextId++
-  toasts = [...toasts, { id, tone, message }]
+  toasts = [...toasts, { id, tone, message, action }]
   emit()
   setTimeout(() => dismiss(id), tone === 'error' ? 8000 : 4000)
 }
@@ -48,6 +50,18 @@ export function Toaster() {
               className={t.tone === 'error' ? 'mt-0.5 text-destructive' : t.tone === 'success' ? 'mt-0.5 text-success' : 'mt-0.5 text-muted-foreground'}
             />
             <span className="flex-1 py-px">{t.message}</span>
+            {t.action && (
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => {
+                  t.action!.run()
+                  dismiss(t.id)
+                }}
+              >
+                {t.action.label}
+              </Button>
+            )}
             <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
               <IconX stroke={1.75} />
             </Button>

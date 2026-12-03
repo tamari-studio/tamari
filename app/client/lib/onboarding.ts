@@ -62,7 +62,7 @@ export const generalTourSteps = (): TourStep[] => [
   {
     keyboard: true,
     title: 'Search',
-    body: 'Press ⌘K (Ctrl+K on Windows) and type a name to jump straight to any open tab in any space.'
+    body: 'Press ⌘K (Ctrl+K on Windows) and type to find a record or a note anywhere in the workspace, or to jump straight to any open tab in any space.'
   },
   {
     target: 'connectors',

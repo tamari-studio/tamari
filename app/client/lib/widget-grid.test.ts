@@ -1,177 +1,90 @@
-import { describe, expect, test } from 'bun:test'
-import { bringIn, clip, firstFree, fitAt, inRange, place, resolveLayout, rowsUsed, toPlacements, visibleRange, type Cell } from './widget-grid'
+import { expect, test } from 'bun:test'
+import { columnsFor, moveNear, moveTile, pack, readTiles, resizeTile, stepTile, toPlacements, type Tile } from './widget-grid'
 
-const six = visibleRange(6)
-const fourteen = visibleRange(14)
-const at = (cells: Cell[], ref: string) => {
-  const c = cells.find(c => c.ref === ref)!
-  return [c.x, c.y, c.w, c.h]
-}
-const G = { grid: 14 }
+const refs = (tiles: Tile[]) => tiles.map(t => t.ref).join('')
+const abc: Tile[] = ['a', 'b', 'c'].map(ref => ({ ref, w: 2, h: 2 }))
 
-test('4, 6, 10 and 14 columns share the same centre line', () => {
-  expect(visibleRange(4)).toEqual({ from: 5, to: 9 })
-  expect(visibleRange(6)).toEqual({ from: 4, to: 10 })
-  expect(visibleRange(10)).toEqual({ from: 2, to: 12 })
-  expect(visibleRange(14)).toEqual({ from: 0, to: 14 })
+test('columns follow the width, always even, never fewer than 2', () => {
+  expect(columnsFor(0)).toBe(2)
+  expect(columnsFor(358)).toBe(4)
+  expect(columnsFor(1250)).toBe(14)
+  expect(columnsFor(1340)).toBe(14)
+  expect(columnsFor(1800)).toBe(20)
 })
 
-describe('resolveLayout', () => {
-  test('new widgets start 2×2 in the first free visible spot', () => {
-    const cells = resolveLayout([{ ref: 'a' }, { ref: 'b' }, { ref: 'c' }, { ref: 'd' }], six)
-    expect(at(cells, 'a')).toEqual([4, 0, 2, 2])
-    expect(at(cells, 'c')).toEqual([8, 0, 2, 2])
-    expect(at(cells, 'd')).toEqual([4, 2, 2, 2])
-  })
-
-  test('keeps saved spots and sizes, gaps included', () => {
-    const cells = resolveLayout([{ ref: 'a', x: 5, y: 7, w: 2, h: 3, ...G }, { ref: 'b' }], fourteen)
-    expect(at(cells, 'a')).toEqual([5, 7, 2, 3])
-    expect(at(cells, 'b')).toEqual([0, 0, 2, 2])
-    expect(rowsUsed(cells)).toBe(10)
-  })
-
-  test('reads layouts saved on the old 7-column grid at double scale', () => {
-    const cells = resolveLayout(
-      [
-        { ref: 'a', x: 2, y: 0, w: 1, h: 1 },
-        { ref: 'b', x: 3, y: 1, w: 2, h: 1 }
-      ],
-      fourteen
-    )
-    expect(at(cells, 'a')).toEqual([4, 0, 2, 2])
-    expect(at(cells, 'b')).toEqual([6, 2, 4, 2])
-  })
-
-  test('raises anything smaller than 2×2 to the minimum', () => {
-    expect(at(resolveLayout([{ ref: 'a', x: 4, y: 0, w: 1, h: 1, ...G }], six), 'a')).toEqual([4, 0, 2, 2])
-  })
-
-  test('re-slots a widget that collides with an earlier one or falls off the frame', () => {
-    const cells = resolveLayout(
-      [
-        { ref: 'a', x: 4, y: 0, w: 4, h: 4, ...G },
-        { ref: 'b', x: 6, y: 2, ...G },
-        { ref: 'c', x: 13, y: 0, w: 3, h: 2, ...G }
-      ],
-      six
-    )
-    expect(at(cells, 'a')).toEqual([4, 0, 4, 4])
-    expect(at(cells, 'b')).toEqual([8, 0, 2, 2])
-    expect(at(cells, 'c')).toEqual([8, 2, 2, 2])
-  })
-
-  test('ignores junk', () => {
-    expect(at(resolveLayout([{ ref: 'a', x: -1, y: 1.5, w: 0 }], six), 'a')).toEqual([4, 0, 2, 2])
-  })
-})
-
-describe('place', () => {
-  const base = resolveLayout(
-    [
-      { ref: 'a', x: 4, y: 0, ...G },
-      { ref: 'b', x: 6, y: 0, ...G }
-    ],
-    six
-  )
-
-  test('drops anywhere free without moving anything else', () => {
-    const next = place(base, { ref: 'c', x: 7, y: 5, w: 2, h: 2 }, six)!
-    expect(at(next, 'a')).toEqual([4, 0, 2, 2])
-    expect(at(next, 'b')).toEqual([6, 0, 2, 2])
-    expect(at(next, 'c')).toEqual([7, 5, 2, 2])
-  })
-
-  test('refuses a spot that overlaps another widget', () => {
-    expect(place(base, { ref: 'c', x: 5, y: 1, w: 2, h: 2 }, six)).toBeNull()
-    expect(place(base, { ref: 'a', x: 4, y: 0, w: 3, h: 2 }, six)).toBeNull()
-  })
-
-  test('resizes in place, never below 2×2', () => {
-    expect(at(place(base, { ref: 'b', x: 6, y: 0, w: 2, h: 3 }, six)!, 'b')).toEqual([6, 0, 2, 3])
-    expect(at(place(base, { ref: 'b', x: 6, y: 0, w: 4, h: 5 }, six)!, 'b')).toEqual([6, 0, 4, 5])
-    expect(place(base, { ref: 'b', x: 6, y: 0, w: 1, h: 2 }, six)).toBeNull()
-  })
-
-  test('refuses spots outside the visible columns', () => {
-    expect(place(base, { ref: 'b', x: 9, y: 0, w: 2, h: 2 }, six)).toBeNull()
-    expect(place(base, { ref: 'b', x: 2, y: 0, w: 2, h: 2 }, six)).toBeNull()
-    expect(place(base, { ref: 'b', x: 2, y: 0, w: 2, h: 2 }, fourteen)).not.toBeNull()
-  })
-})
-
-test('firstFree skips occupied cells and stays in range', () => {
-  const cells = resolveLayout([{ ref: 'a', x: 4, y: 0, w: 6, h: 2, ...G }], six)
-  expect(firstFree(cells, 'b', six)).toMatchObject({ x: 4, y: 2, w: 2, h: 2 })
-})
-
-test('a widget in the outer columns is off-grid at 6 columns', () => {
-  expect(inRange({ ref: 'a', x: 0, y: 0, w: 2, h: 2 }, six)).toBe(false)
-  expect(inRange({ ref: 'a', x: 6, y: 0, w: 2, h: 2 }, six)).toBe(true)
-})
-
-test('toPlacements saves spot, size and frame in reading order', () => {
-  const cells = resolveLayout(
-    [
-      { ref: 'b', x: 4, y: 6, ...G },
-      { ref: 'a', x: 8, y: 0, w: 2, h: 4, ...G }
-    ],
-    six
-  )
-  expect(toPlacements(cells)).toEqual([
-    { ref: 'a', x: 8, y: 0, w: 2, h: 4, grid: 14 },
-    { ref: 'b', x: 4, y: 6, w: 2, h: 2, grid: 14 }
+test('a new widget is 2×2 and widgets without a spot keep list order', () => {
+  expect(readTiles([{ ref: 'b' }, { ref: 'a' }])).toEqual([
+    { ref: 'b', w: 2, h: 2 },
+    { ref: 'a', w: 2, h: 2 }
   ])
 })
 
-describe('clip', () => {
-  test('trims a widget that sticks out of the view to the visible columns', () => {
-    expect(clip({ ref: 'a', x: 0, y: 0, w: 4, h: 2 }, visibleRange(10))).toEqual({ ref: 'a', x: 2, y: 0, w: 2, h: 2 })
-    expect(clip({ ref: 'a', x: 10, y: 0, w: 4, h: 2 }, visibleRange(10))).toEqual({ ref: 'a', x: 10, y: 0, w: 2, h: 2 })
-  })
-
-  test('leaves a widget inside the view alone and drops one entirely outside', () => {
-    expect(clip({ ref: 'a', x: 4, y: 0, w: 2, h: 2 }, six)).toEqual({ ref: 'a', x: 4, y: 0, w: 2, h: 2 })
-    expect(clip({ ref: 'a', x: 0, y: 0, w: 2, h: 2 }, visibleRange(10))).toBeNull()
-  })
-
-  test('cells that look empty in a narrow view accept a drop', () => {
-    // A widget straddling the edge of the 10-column view, as in a layout
-    // arranged at 14 columns: the free cells next to it take a drop.
-    const cells = resolveLayout([{ ref: 'a', x: 0, y: 0, w: 4, h: 2, grid: 14 }], fourteen)
-    const ten = visibleRange(10)
-    expect(place(cells, { ref: 'b', x: 4, y: 0, w: 2, h: 2 }, ten)).not.toBeNull()
-    // The cells it visibly covers stay taken.
-    expect(place(cells, { ref: 'b', x: 2, y: 0, w: 2, h: 2 }, ten)).toBeNull()
-  })
+test('a layout saved with fixed spots reads in rows, then columns, then the unplaced', () => {
+  const tiles = readTiles([{ ref: 'new' }, { ref: 'low', x: 0, y: 4, w: 4, h: 3, grid: 14 }, { ref: 'right', x: 6, y: 0, grid: 14 }, { ref: 'left', x: 0, y: 0, grid: 14 }])
+  expect(tiles.map(t => t.ref)).toEqual(['left', 'right', 'low', 'new'])
+  expect(tiles[2]).toEqual({ ref: 'low', w: 4, h: 3 })
 })
 
-describe('fitAt', () => {
-  const six = visibleRange(6)
-  const cells = resolveLayout(
+test('sizes from the older, coarser grid count double; sizes stay within 2 to 14', () => {
+  expect(readTiles([{ ref: 'a', x: 1, y: 0, w: 2, h: 1 }])).toEqual([{ ref: 'a', w: 4, h: 2 }])
+  expect(readTiles([{ ref: 'a', w: 1, h: 99, grid: 14 }])).toEqual([{ ref: 'a', w: 2, h: 14 }])
+})
+
+test('a dragged widget takes the place of the one it is over', () => {
+  expect(refs(moveTile(abc, 'a', 'c'))).toBe('bca')
+  expect(refs(moveTile(abc, 'c', 'a'))).toBe('cab')
+  expect(refs(moveTile(abc, 'a', 'b'))).toBe('bac')
+  expect(moveTile(abc, 'a', 'a')).toBe(abc)
+  expect(moveTile(abc, 'a', 'gone')).toBe(abc)
+})
+
+test('the keyboard steps a widget one place and stops at the ends', () => {
+  expect(refs(stepTile(abc, 'b', 1))).toBe('acb')
+  expect(refs(stepTile(abc, 'b', -1))).toBe('bac')
+  expect(stepTile(abc, 'a', -1)).toBe(abc)
+  expect(stepTile(abc, 'c', 1)).toBe(abc)
+})
+
+test('resizing changes one widget, within 2 to 14', () => {
+  expect(resizeTile(abc, 'b', 5, 1)).toEqual([abc[0], { ref: 'b', w: 5, h: 2 }, abc[2]])
+  expect(resizeTile(abc, 'b', 40, 3)[1]).toEqual({ ref: 'b', w: 14, h: 3 })
+})
+
+test('what is saved: order and size, tagged with the fine grid, no spots', () => {
+  expect(toPlacements([{ ref: 'a', w: 4, h: 2 }])).toEqual([{ ref: 'a', w: 4, h: 2, grid: 14 }])
+})
+
+test('tiles pack from the top left with no holes, and a wide one is cut to the grid', () => {
+  const spots = pack(
     [
-      { ref: 'big', x: 4, y: 4, w: 4, h: 4, grid: 14 },
-      { ref: 'wall', x: 6, y: 0, w: 4, h: 2, grid: 14 }
+      { ref: 'a', w: 4, h: 2 },
+      { ref: 'b', w: 4, h: 4 },
+      { ref: 'c', w: 2, h: 2 },
+      { ref: 'd', w: 2, h: 2 },
+      { ref: 'e', w: 9, h: 2 }
     ],
-    six
+    6
   )
-
-  test('keeps the size when the spot is free', () => {
-    expect(fitAt(cells, { ref: 'big', x: 4, y: 8, w: 4, h: 4 }, six)).toEqual({ ref: 'big', x: 4, y: 8, w: 4, h: 4 })
-  })
-
-  test('shrinks to the free gap it was dropped into', () => {
-    // Only a 2-wide gap at x 4–5 next to the wall.
-    expect(fitAt(cells, { ref: 'big', x: 4, y: 0, w: 4, h: 4 }, six)).toEqual({ ref: 'big', x: 4, y: 0, w: 2, h: 4 })
-  })
-
-  test('refuses when not even 2×2 fits', () => {
-    expect(fitAt(cells, { ref: 'big', x: 7, y: 0, w: 4, h: 4 }, six)).toBeNull()
-  })
+  expect(spots.map(s => [s.x, s.y, s.w])).toEqual([
+    [0, 0, 4],
+    [0, 2, 4],
+    [4, 0, 2],
+    [4, 2, 2],
+    [0, 6, 6]
+  ])
 })
 
-test('bringIn keeps the size of a widget off this width, and starts a hidden one at 2×2', () => {
-  const cells = resolveLayout([{ ref: 'wide', x: 0, y: 0, w: 4, h: 3, ...G }], fourteen)
-  expect(bringIn(cells, 'wide', six)).toEqual([{ ref: 'wide', x: 4, y: 0, w: 4, h: 3 }])
-  expect(bringIn(cells, 'new', six).find(c => c.ref === 'new')).toMatchObject({ w: 2, h: 2 })
+test('a held widget takes the order that puts it nearest to where it is held', () => {
+  // Six columns: a b c on one row.
+  expect(refs(moveNear(abc, 'a', { x: 4, y: 0 }, 6))).toBe('bca')
+  expect(refs(moveNear(abc, 'a', { x: 2, y: 0 }, 6))).toBe('bac')
+  expect(refs(moveNear(abc, 'c', { x: 0, y: 0 }, 6))).toBe('cab')
+  // Held below the row: the nearest place is still on it, under the pointer's column.
+  expect(refs(moveNear(abc, 'a', { x: 4, y: 9 }, 6))).toBe('bca')
+})
+
+test('a held widget stays put while its own place is still the nearest', () => {
+  expect(moveNear(abc, 'b', { x: 2, y: 0 }, 6)).toBe(abc)
+  expect(moveNear(abc, 'b', { x: 2, y: 1 }, 6)).toBe(abc)
+  expect(moveNear(abc, 'gone', { x: 0, y: 0 }, 6)).toBe(abc)
 })

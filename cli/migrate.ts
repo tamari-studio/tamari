@@ -144,10 +144,10 @@ export function managementQuery(ref: string, token: string, fetchImpl: typeof fe
   }
 }
 
-export async function migrationFiles(shellDir: string, orgRoot: string): Promise<MigrationFile[]> {
+export async function migrationFiles(shellDir: string, orgRoot: string, org = ''): Promise<MigrationFile[]> {
   return [
     ...(await readMigrations('shell', join(shellDir, 'supabase', 'migrations'))),
-    ...(await readMigrations('org', join(orgRoot, orgHome(orgRoot).dir, 'migrations')))
+    ...(await readMigrations('org', join(orgRoot, orgHome(orgRoot, org).dir, 'migrations')))
   ]
 }
 

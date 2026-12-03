@@ -3,12 +3,23 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { APP_ROOT } from '../../lib/roots'
-import { keepQuery, parseRoute, tabPath } from './router'
+import { keepQuery, parseRoute, recordPath, tabPath } from './router'
+
+test('a record has its own address on the Data map, whatever its key holds', () => {
+  expect(recordPath('kpi snapshots', 'deal/42 #1')).toBe('/shared-data/kpi%20snapshots/deal%2F42%20%231')
+  expect(parseRoute(recordPath('kpi snapshots', 'deal/42 #1'))).toEqual({ page: 'shared-data', collection: 'kpi snapshots', record: 'deal/42 #1' })
+  expect(parseRoute(recordPath('people', '100%'))).toEqual({ page: 'shared-data', collection: 'people', record: '100%' })
+})
 
 test('/data belongs to the data space, not the Shared data page', () => {
   expect(parseRoute('/data')).toEqual({ page: 'space', slug: 'data' })
   expect(parseRoute('/data/widgets')).toEqual({ page: 'space', slug: 'data', tab: 'widgets' })
   expect(parseRoute('/data/dto/contacts')).toEqual({ page: 'space', slug: 'data', tab: 'view:dto/contacts' })
+})
+
+test('Files live at /files/<path>', () => {
+  expect(parseRoute('/files')).toEqual({ page: 'files', path: '' })
+  expect(parseRoute('/files/Work/Plan%20B.md')).toEqual({ page: 'files', path: 'Work/Plan B.md' })
 })
 
 test('Shared data lives at /shared-data', () => {

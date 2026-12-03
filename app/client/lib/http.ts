@@ -9,7 +9,10 @@ export class HttpError extends Error {
   }
 }
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+/** A route that lives in a database, asked while the workspace runs without one (server/local.ts). */
+export class NeedsDatabase extends HttpError {}
+
+export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const token = await accessToken()
   const headers: Record<string, string> = {}
   if (token) headers.Authorization = `Bearer ${token}`
@@ -17,7 +20,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const res = await fetch(path, {
     method: init.method ?? 'GET',
     headers,
-    body: init.body === undefined ? undefined : JSON.stringify(init.body)
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    signal: init.signal
   })
   const text = await res.text()
   let data: unknown = null
@@ -29,6 +33,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   }
   if (!res.ok) {
     const detail = (data as { error?: string } | null)?.error
+    // Not a fault: the page says what to do about it.
+    if (res.status === 503 && (data as { needsDatabase?: boolean } | null)?.needsDatabase) throw new NeedsDatabase(detail ?? 'This needs a database.', 503)
     // 4xx messages are written for the person. A 5xx carries whatever broke (a database error, a
     // proxy page): that goes to the console, and the person gets something they can act on.
     if (res.status >= 500) {

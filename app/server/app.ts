@@ -18,6 +18,7 @@ import type {
   RecordCollection,
   SharedRecord,
   Space,
+  SpaceDeletion,
   SpaceLayout,
   SpaceTheme,
   OrgSettings,
@@ -26,7 +27,7 @@ import type {
   WidgetPlacement,
   Workspace
 } from '../lib/types'
-import { catalogWorkspace, hiddenFor, visibleCatalog, visibleWorkspace, type Hidden } from '../lib/access'
+import { catalogWorkspace, hiddenFor, isManualSpace, visibleCatalog, visibleWorkspace, type Hidden } from '../lib/access'
 import { hasAtLeast } from '../vendor/dto-core/tier'
 import { readHeader } from '../lib/legacy'
 import { MEDIA, MEDIA_TYPES } from '../lib/media'
@@ -55,8 +56,9 @@ import { parseInvite, parseInviteId } from './invitations'
 import { assignableTiers, changeMember, deleteMember, ForbiddenError, loadMembers, supabaseMembersStore, type MembersStore } from './members'
 import { hasRepairs, planRefRepairs } from './moved-refs'
 import { DRAFT_ELSEWHERE, draftCall, draftRefElsewhere, NOT_YET } from './drafts'
-import { registerMcp } from './mcp'
+import { registerMcp, toolContext, type McpOptions } from './mcp'
 import { searchRecords, supabaseToolData } from './mcp-tools'
+import { searchInput, workspaceSearch } from './search'
 import { registerProposalRoutes, type ProposalRouteOptions } from './proposal-routes'
 import { FileRefusal, hasSpacesVolume } from './space-files'
 import { callServerFunction, RpcError, type ServerModules } from './rpc'
@@ -70,6 +72,9 @@ import { parseOrgName } from './org-name'
 import { APP_NAME } from '../lib/brand'
 import { mayMakeTeam, NAME_MAX, needsWelcome, parseWelcome, selectableDepartments, supabaseWelcomeStore, type WelcomeStore } from './welcome'
 import { addSamples, parseSamples, sampleImage, sampleSpaces, type SamplesOptions } from './samples'
+import { registerDesktopRoutes } from './desktop'
+import { createLocal, isLocalOwner, type LocalMode } from './local'
+import { registerTableRoutes, supabaseTablesStore, type TablesStore } from './tables'
 
 export type AppOptions = {
   catalog: Catalog
@@ -96,6 +101,7 @@ export type AppOptions = {
   departmentsStore?: (user: AuthedUser) => DepartmentsStore
   welcomeStore?: (user: AuthedUser) => WelcomeStore
   usageStore?: (user: AuthedUser) => UsageStore
+  tablesStore?: (user: AuthedUser) => TablesStore
   // GET /api/health's check; by default the database as the API itself reaches it.
   checkHealth?: () => Promise<void>
   // GET /api/sign-in-domain's read of miso.allowed_domains; by default as the vault account.
@@ -106,6 +112,9 @@ export type AppOptions = {
   samples?: SamplesOptions & { enabled?: boolean }
   // Test seams for connecting a service by signing in (server/connectors-oauth.ts).
   connect?: Partial<Omit<ConnectRoutesDeps, 'requireUser'>>
+  // Local mode (server/local.ts): no database and no sign-in, for the person at this machine. Only
+  // app/serve.ts passes it (localSwitch); the Vercel entry never does.
+  local?: LocalMode
 }
 
 export const HEALTH_TTL_MS = 5000
@@ -204,10 +213,15 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   const widgetRefs = new Set(catalog.applets.filter(a => a.kind === 'widget').map(a => a.ref))
   const folders = new Set(catalog.spaces.map(s => s.folder))
   const callSpace = createBorrowGate(catalog)
-  const callerShowsFor = options.readCallerShows ?? ((user: AuthedUser) => readCallerShows(userClient(user.token)))
+  // Local mode answers for its own owner; everyone who signed in gets the database, as always.
+  const local = options.local ? createLocal(options.local, catalog, { commit: options.commit, builtAt: options.builtAt }) : null
+  const signIn = local ? local.auth(options.requireUser ?? requireUser) : (options.requireUser ?? requireUser)
+  const callerShowsFor =
+    options.readCallerShows ?? ((user: AuthedUser) => (local && isLocalOwner(user) ? local.readCallerShows : readCallerShows(userClient(user.token))))
   const membersFor = options.membersStore ?? ((user: AuthedUser) => supabaseMembersStore(userClient(user.token)))
   const feedbackFor = options.feedbackStore ?? ((user: AuthedUser) => supabaseFeedbackStore(userClient(user.token)))
-  const spaceAccessFor = options.spaceAccessStore ?? ((user: AuthedUser) => supabaseSpaceAccessStore(userClient(user.token)))
+  const spaceAccessFor =
+    options.spaceAccessStore ?? ((user: AuthedUser) => (local && isLocalOwner(user) ? local.spaceAccessStore : supabaseSpaceAccessStore(userClient(user.token))))
   const departmentsFor = options.departmentsStore ?? ((user: AuthedUser) => supabaseDepartmentsStore(userClient(user.token)))
   const welcomeFor = options.welcomeStore ?? ((user: AuthedUser) => supabaseWelcomeStore(userClient(user.token), user.token, user.id))
   const usageFor = options.usageStore ?? ((user: AuthedUser) => supabaseUsageStore(userClient(user.token)))
@@ -219,7 +233,8 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // Spaces someone's tier doesn't see (spaces.json `minTier`, or a rule from the
   // Space access page) are left out of what they read and refused when they
   // write to them or run their code. See app/lib/access.ts.
-  const rulesOf = (user: AuthedUser) => ruleCache.get(() => spaceAccessFor(user).list())
+  // The local owner's (none) are never the cached copy a signed-in member gets.
+  const rulesOf = (user: AuthedUser) => (local && isLocalOwner(user) ? spaceAccessFor(user).list() : ruleCache.get(() => spaceAccessFor(user).list()))
   const hiddenOf = async (user: AuthedUser) => hiddenFor(catalog, user, await rulesOf(user))
   async function guardSpace(user: AuthedUser, ...spaceIds: string[]) {
     const hidden = await hiddenOf(user)
@@ -250,6 +265,12 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     console.error(`${c.req.method} ${c.req.path} failed:`, err)
     return c.json({ error: SERVER_ERROR }, 500)
   })
+
+  // Local mode goes first: it decides who the local owner is and answers what needs no database.
+  if (local) {
+    app.use('/api/*', local.gate)
+    local.registerPublic(app)
+  }
 
   // Public: what the browser needs to start a Supabase sign-in.
   app.get('/api/config', c => {
@@ -310,11 +331,12 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
 
   // Connect your AI (server/mcp.ts): /api/mcp takes a member's connection token, so it goes before
   // the sign-in every other route asks for; the member is then checked the same way (verifyToken).
-  registerMcp(app, { catalog, modules, hiddenOf, rulesOf, requireUser: options.requireUser ?? requireUser })
+  const mcpOptions: McpOptions = { catalog, modules, hiddenOf, rulesOf, requireUser: signIn }
+  registerMcp(app, mcpOptions)
 
   // Connecting a service by signing in: the provider's redirect to the callback carries no
   // Authorization header, so these go before the sign-in middleware; the others guard themselves.
-  registerConnectRoutes(app, { onSaved: invalidateConnectorEnv, ...options.connect, requireUser: options.requireUser ?? requireUser })
+  registerConnectRoutes(app, { onSaved: invalidateConnectorEnv, ...options.connect, requireUser: signIn })
   // A space's public functions (no sign-in at all) and cron functions (CRON_SECRET): both run as the
   // space, never as a member, so they go before the sign-in too.
   registerSpaceFunctionRoutes(app, {
@@ -325,7 +347,11 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     cronSecret: options.cronSecret
   })
 
-  app.use('/api/*', options.requireUser ?? requireUser)
+  app.use('/api/*', signIn)
+  local?.registerRoutes(app)
+
+  // Tamari Desktop's agent chat and workspace switch (server/desktop.ts); 404 anywhere else.
+  registerDesktopRoutes(app)
 
   // The spaces, views and widgets this person sees. Signed-in only, and per person, so no shared
   // cache may keep it.
@@ -380,8 +406,8 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
           .upsert(refs.map((ref, position) => ({ space_id: id, ref, position })), { onConflict: 'space_id,ref', ignoreDuplicates: true })
         if (tabsError) fail(`adding tabs for ${id}: ${tabsError.message}`)
       }
-      // The Widgets tab it opens on shows the space's own widgets, not an empty grid. No x/y: the
-      // grid gives each the first free spot (client/lib/widget-grid.ts). A layout already there stays.
+      // The Widgets tab it opens on shows the space's own widgets, not an empty grid, each at the
+      // starting size (client/lib/widget-grid.ts). A layout already there stays.
       if (widgets.length) {
         const { error: layoutError } = await service
           .from('space_layouts')
@@ -551,10 +577,59 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     return c.json(toSpace(data as SpaceRow))
   })
 
+  // A space made in the app (Settings → Organisation), admins and owners only: a spaces.json space
+  // would come back with the next sync, so it is deleted in its repo. The database checks the caller
+  // and the space again, and refuses while the space or a subspace of it holds shared records
+  // (miso.delete_space): a record whose space is gone would be every member's.
+  const guardAppMade = (id: string) => {
+    if (!isManualSpace({ id })) throw new InputError('Only a space that was added in the app can be deleted here. A space with code is removed from spaces.json.')
+  }
+  const SPACE_DELETE_ADMIN = 'Only admins and owners can delete a space.'
+  const count = (value: unknown) => (Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : 0)
+
+  // What a delete takes along and what blocks it, for the confirm dialog.
+  app.get('/api/spaces/:id/deletion', async c => {
+    guardAdmin(c.get('user'), SPACE_DELETE_ADMIN)
+    guardAppMade(c.req.param('id'))
+    await guardSpace(c.get('user'), c.req.param('id'))
+    const { data, error } = await db(c).rpc('space_deletion', { p_space: c.req.param('id') })
+    if (error?.code === 'P0002') return c.json({ error: 'No such space.' }, 404)
+    if (error?.code === '42501') throw new ForbiddenError(SPACE_DELETE_ADMIN)
+    if (error) fail(error.message)
+    const found = (data ?? {}) as { subspaces?: unknown; tabs?: unknown; widgets?: unknown; records?: unknown; collections?: unknown }
+    return c.json({
+      subspaces: count(found.subspaces),
+      tabs: count(found.tabs),
+      widgets: count(found.widgets),
+      records: count(found.records),
+      collections: (Array.isArray(found.collections) ? found.collections : [])
+        .filter((x): x is { name: string; records: unknown } => typeof x?.name === 'string')
+        .map(x => ({ name: x.name, records: count(x.records) }))
+    } satisfies SpaceDeletion)
+  })
+
+  // A subspace (owners), or a space made in the app (admins and owners); the id says which.
   app.delete('/api/spaces/:id', async c => {
-    guardOwner(c.get('user'))
-    const { error } = await db(c).rpc('delete_subspace', { p_space: c.req.param('id') })
-    if (error) subspaceFailure(error)
+    const id = c.req.param('id')
+    if (!isManualSpace({ id })) {
+      guardOwner(c.get('user'))
+      const { error } = await db(c).rpc('delete_subspace', { p_space: id })
+      if (error) subspaceFailure(error)
+      return c.json({ ok: true })
+    }
+    guardAdmin(c.get('user'), SPACE_DELETE_ADMIN)
+    await guardSpace(c.get('user'), id)
+    const { error } = await db(c).rpc('delete_space', { p_space: id })
+    if (error?.code === 'P0002') return c.json({ error: 'No such space.' }, 404)
+    if (error?.code === '42501') throw new ForbiddenError(SPACE_DELETE_ADMIN)
+    if (error?.code === '23503') {
+      const records = count(error.details)
+      return c.json(
+        { error: `The space still holds ${records === 1 ? '1 shared record' : `${records || 'some'} shared records`}. Nothing was deleted. Delete or move the records first.` },
+        409
+      )
+    }
+    if (error) fail(error.message)
     return c.json({ ok: true })
   })
 
@@ -678,11 +753,10 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       }
       const int = (n: unknown, min: number) => (typeof n === 'number' && Number.isInteger(n) && n >= min && n < 1000 ? n : undefined)
       row.widgets = [...kept, ...widgets.map(w => {
-        const x = int(w.x, 0)
-        const y = int(w.y, 0)
-        if (x === undefined || y === undefined) return { ref: w.ref }
+        // Order and size are all a grid keeps (client/lib/widget-grid.ts); a spot (x/y) from an older client is dropped.
+        const size = { w: int(w.w, 1), h: int(w.h, 1) }
         const grid = int(w.grid, 1)
-        return { ref: w.ref, x, y, w: int(w.w, 1) ?? 1, h: int(w.h, 1) ?? 1, ...(grid ? { grid } : {}) }
+        return { ref: w.ref, ...(size.w && size.h ? size : {}), ...(grid ? { grid } : {}) }
       })]
     }
     if (body.activeTab !== undefined) row.active_tab = body.activeTab
@@ -1099,10 +1173,21 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     return c.json(await searchRecords(supabaseToolData(db(c)), await hiddenOf(c.get('user')), q, limit))
   })
 
+  // The ⌘K search (server/search.ts): records, and notes of the vault, as this member. Through the
+  // tools' own context, so a record or a space this member doesn't see is left out the same way.
+  app.get('/api/search', async c => {
+    const { query, limit } = searchInput(c.req.query('q'), c.req.query('limit'))
+    return c.json(await workspaceSearch(toolContext(mcpOptions, c.get('user')), query, limit), 200, { 'Cache-Control': 'no-store' })
+  })
+
+  // `?key=` narrows it to one record, for a link to a record that isn't among the newest.
   app.get('/api/records/:collection', async c => {
     const limit = Math.min(Number(c.req.query('limit') ?? 200) || 200, 1000)
     const hidden = [...(await hiddenOf(c.get('user'))).spaceIds]
+    const key = c.req.query('key')
+    if (key !== undefined && (key === '' || key.length > 1000)) throw new InputError('A record key is 1 to 1000 characters.')
     let query = db(c).from('records').select('collection, key, data, space_id, updated_at').eq('collection', c.req.param('collection'))
+    if (key !== undefined) query = query.eq('key', key)
     if (hidden.length) query = query.or(`space_id.is.null,space_id.not.in.(${hidden.map(id => JSON.stringify(id)).join(',')})`)
     const { data, error } = await query.order('updated_at', { ascending: false }).limit(limit)
     if (error) fail(error.message)
@@ -1191,6 +1276,10 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       }
     })
   })
+
+  // --- Tables made in the app (server/tables.ts) -----------------------------------
+
+  registerTableRoutes(app, { guardSpace, store: options.tablesStore ?? (user => supabaseTablesStore(userClient(user.token))) })
 
   // --- Proposals (the Compose install only) ----------------------------------------
 

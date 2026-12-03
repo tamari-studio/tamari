@@ -21,8 +21,18 @@ export function getSupabase(): SupabaseClient {
   return supabase
 }
 
+// Local mode (lib/local.ts): no session, and the window's token stands in for one.
+let localToken: string | null = null
+
+export function setLocalToken(token: string | null): void {
+  localToken = token
+}
+
+/** Whether a Supabase client exists: not while the app runs without a database. */
+export const hasSupabase = (): boolean => supabase !== null
+
 export async function accessToken(): Promise<string | null> {
-  if (!supabase) return null
+  if (!supabase) return localToken
   const { data } = await supabase.auth.getSession()
   return data.session?.access_token ?? null
 }

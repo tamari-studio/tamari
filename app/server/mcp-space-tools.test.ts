@@ -54,7 +54,7 @@ test('only the changing tools are marked as writing', () => {
 test('any member may make a token that may change spaces; the flag is true or false', async () => {
   const store: AiTokenStore = {
     list: async () => ({ available: true, tokens: [] }),
-    create: async (name, _hash, editsSpaces) => ({ id: 't', name, createdAt: '', lastUsedAt: null, editsSpaces }),
+    create: async (name, _hash, editsSpaces, editsData) => ({ id: 't', name, createdAt: '', lastUsedAt: null, editsSpaces, editsData }),
     remove: async () => false
   }
   await expect(createAiToken(store, { name: 'Claude', editsSpaces: 'yes' })).rejects.toThrow('true or false')

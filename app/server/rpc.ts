@@ -11,6 +11,7 @@ import { bothEnv, legacyEnvName } from '../lib/legacy'
 import { VAULT_ENV_KEYS } from './supabase'
 import { CALLER_EMAIL_ENV, CALLER_ID_ENV } from './caller'
 import { ACCESS_TOKEN_ENV, SECRET_KEY_ENV } from '../vendor/dto-core/session'
+import { localCallFor } from './local'
 
 export type ServerModules = Record<string, () => Promise<Record<string, unknown>>>
 
@@ -36,6 +37,8 @@ export function spaceCallEnv(options: {
   spaceId: string
   folder: string
   dtoToken: string | null
+  // Local mode (server/local.ts): the file `@tamari/store` keeps its records in.
+  localStore?: string
   // The verified member behind the call (id and email only, never their
   // access token). Absent when nobody is signed in.
   caller?: { id: string; email: string | null } | null
@@ -53,7 +56,9 @@ export function spaceCallEnv(options: {
     ...bothEnv(CALLER_EMAIL_ENV, options.caller?.email ?? undefined),
     ...bothEnv('TAMARI_SPACE_ID', options.spaceId),
     ...bothEnv('TAMARI_SPACE_FOLDER', options.folder),
-    ...bothEnv('TAMARI_HOSTED', '1')
+    ...bothEnv('TAMARI_HOSTED', '1'),
+    // Set last and masked when absent, so no connector can point the store at a file.
+    TAMARI_LOCAL_STORE: options.localStore
   }
 }
 
@@ -86,12 +91,15 @@ export async function callServerFunction(options: {
 
   // Independent; on a cold instance each mints its own session. Shared connectors only: a personal
   // (signed-in) one reaches space code through connectorToken(), never through env.
-  const [connectorEnv, dtoToken] = await Promise.all([connectorEnvForSpace(spaceId), hostedDtoToken()])
+  // The local owner's call (no database): no connector values and no session, and the store in a file.
+  const local = localCallFor(caller)
+  const [connectorEnv, dtoToken] = local ? [{}, null] : await Promise.all([connectorEnvForSpace(spaceId), hostedDtoToken()])
   const env = spaceCallEnv({
     connectorEnv,
     spaceId,
     folder,
     dtoToken,
+    localStore: local?.storeFile,
     caller: caller ? { id: caller.id, email: caller.email } : null
   })
   // The call context is what connectorToken() (connector-tokens.ts) trusts for who is calling:

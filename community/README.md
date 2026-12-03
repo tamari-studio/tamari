@@ -40,9 +40,21 @@ yours to change.
 - `newsletter`: reads news feeds, rates the articles and drafts posts for you to approve. Needs the
   setting `NEWSLETTER_ANTHROPIC_KEY` and your feeds in `views/_sources.ts`; describe your channel in
   `views/_channel.ts`.
+- `gantt`: plan a project on a timeline, with phases, progress and dependencies you drag and
+  resize. A sample launch plan.
+- `data-grid`: a table that sorts, pages and resizes columns. Sample contacts.
+- `event-calendar`: month, week, day and agenda views where you drag, resize and add events. A
+  sample week.
+- `filter-builder`: filters with and/or groups over a list, and the rows that match. Sample deals.
+- `cascader`: pick one option from a nested list, with search and breadcrumbs. Sample places.
 
-`pr-writer` and `newsletter` have packages of their own. Tamari installs them when it builds the
-space; to run their tests, run `bun install` in their `.tamari/` folder first.
+The last five are [ReUI](https://reui.io/components) components (MIT, by Keenthemes; the notice is
+in each space's `ui/reui/LICENSE`), installed with `shadcn add @reui/<name>` with Tabler icons and
+copied into the space's `ui/`. Their sample data is in the view's `_` files: replace it with your
+own rows and keep the component as it is.
+
+`pr-writer`, `newsletter`, `gantt`, `data-grid`, `event-calendar` and `filter-builder` have packages
+of their own. Tamari installs them when it builds the space; to run their tests, run `bun install` in their `.tamari/` folder first.
 
 ## Blueprints: your agent builds them
 

@@ -26,7 +26,7 @@ export const COMMUNITY = join(import.meta.dir, '..', 'community')
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
 // The shell's own pages: a space with one of these addresses could not be opened.
-const SHELL_PAGES = new Set(['api', 'assets', 'connectors', 'members', 'proposals', 'settings', 'shared-data', 'space-access', 'usage', 'widgets'])
+const SHELL_PAGES = new Set(['api', 'assets', 'connectors', 'files', 'members', 'proposals', 'settings', 'shared-data', 'space-access', 'usage', 'widgets'])
 // template.json describes the template to this command; it is not part of the space.
 const NOT_COPIED = new Set(['template.json', 'node_modules', '.DS_Store'])
 const IMAGE = /^[a-z0-9][a-z0-9._-]*\.(png|webp)$/

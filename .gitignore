@@ -24,3 +24,9 @@ node_modules/
 
 # `bun install` in a community space's .tamari folder (community/README.md) makes a lock file; the shell installs without one
 community/**/bun.lock
+
+# the start page's backdrop, bundled from app/client/lib/glass.ts (desktop/build.sh)
+/desktop/ui/glass.js
+
+# local mode under `bun run dev` (TAMARI_LOCAL=1): the shell state and the store, on this machine only
+/.tamari-local/

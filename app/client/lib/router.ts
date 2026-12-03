@@ -1,7 +1,9 @@
 // A small history router: the app has four kinds of page and no nesting.
 //
 //   /                         → the first space
-//   /connectors, /shared-data, /members, /space-access, /usage, /proposals, /settings → workspace pages (/shared-data/<collection> for one collection;
+//   /files/<path>             → Tamari Desktop's files folder: a folder's cards, or a document
+//   /connectors, /shared-data, /members, /space-access, /usage, /proposals, /settings → workspace pages (/shared-data/<collection> for one collection,
+//                               /shared-data/<collection>/<key> for one record in it;
 //                               /members, /members/departments and /space-access are the tabs of People & access;
 //                               /settings and /settings/organisation the tabs of Settings)
 //   /<space>                  → that space's last tab
@@ -18,7 +20,8 @@ export type Route =
   | { page: 'usage' }
   | { page: 'proposals' }
   | { page: 'settings'; tab?: 'organisation' }
-  | { page: 'shared-data'; collection?: string }
+  | { page: 'shared-data'; collection?: string; record?: string }
+  | { page: 'files'; path: string }
   | { page: 'space'; slug: string; tab?: string }
 
 const listeners = new Set<() => void>()
@@ -63,7 +66,9 @@ export function parseRoute(pathname: string): Route {
   if (parts[0] === 'usage') return { page: 'usage' }
   if (parts[0] === 'proposals') return { page: 'proposals' }
   if (parts[0] === 'settings') return parts[1] === 'organisation' ? { page: 'settings', tab: 'organisation' } : { page: 'settings' }
-  if (parts[0] === 'shared-data') return { page: 'shared-data', collection: parts[1] }
+  // A record's key is one encoded segment (recordPath), so a key with a slash stays whole.
+  if (parts[0] === 'shared-data') return parts[2] === undefined ? { page: 'shared-data', collection: parts[1] } : { page: 'shared-data', collection: parts[1], record: parts[2] }
+  if (parts[0] === 'files') return { page: 'files', path: parts.slice(1).join('/') }
   const [slug, a, b] = parts
   if (a === 'widgets') return { page: 'space', slug, tab: 'widgets' }
   if (a && b) return { page: 'space', slug, tab: `view:${a}/${b}` }
@@ -89,4 +94,9 @@ export function tabPath(slug: string, ref: string): string {
   // `/my-day/my-day/calendar`). A view named `widgets` keeps it, or it would open the widgets tab.
   if (folder === slug && name !== 'widgets') return `/${slug}/${encodeURIComponent(name)}`
   return `/${slug}/${encodeURIComponent(folder)}/${encodeURIComponent(name)}`
+}
+
+/** The Data map page with one record of a collection open. */
+export function recordPath(collection: string, key: string): string {
+  return `/shared-data/${encodeURIComponent(collection)}/${encodeURIComponent(key)}`
 }

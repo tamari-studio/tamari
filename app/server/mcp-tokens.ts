@@ -44,63 +44,77 @@ export function parseTokenName(value: unknown): string {
 // --- The member's own list (Settings) ---------------------------------------------
 
 // editsSpaces: the token may change spaces (the Compose install's write tools, server/mcp-space-tools.ts).
-export type AiToken = { id: string; name: string; createdAt: string; lastUsedAt: string | null; editsSpaces: boolean }
+// editsData: the token may add and change shared records (server/mcp-record-tools.ts).
+export type AiToken = { id: string; name: string; createdAt: string; lastUsedAt: string | null; editsSpaces: boolean; editsData: boolean }
 // `available: false` is a database without the tokens table yet (the code can reach a twin before
 // its migration does): the page says so instead of failing.
 // editsAvailable: false on a database without the column yet (migration 20261124000000): every
-// token there reads, and Settings doesn't offer the switch.
-export type AiTokenList = { available: boolean; editsAvailable?: boolean; tokens: AiToken[] }
+// token there reads, and Settings doesn't offer the switch. dataAvailable: the same for edits_data
+// (migration 20261202000100).
+export type AiTokenList = { available: boolean; editsAvailable?: boolean; dataAvailable?: boolean; tokens: AiToken[] }
 
 export type AiTokenStore = {
   list(): Promise<AiTokenList>
   // null when the table isn't there.
-  create(name: string, hash: string, editsSpaces: boolean): Promise<AiToken | null>
+  create(name: string, hash: string, editsSpaces: boolean, editsData: boolean): Promise<AiToken | null>
   remove(id: string): Promise<boolean>
 }
 
-type TokenRow = { id: string; name: string; created_at: string; last_used_at: string | null; edits_spaces?: boolean }
-const toToken = (r: TokenRow): AiToken => ({ id: r.id, name: r.name, createdAt: r.created_at, lastUsedAt: r.last_used_at, editsSpaces: r.edits_spaces === true })
+type TokenRow = { id: string; name: string; created_at: string; last_used_at: string | null; edits_spaces?: boolean; edits_data?: boolean }
+const toToken = (r: TokenRow): AiToken => ({
+  id: r.id,
+  name: r.name,
+  createdAt: r.created_at,
+  lastUsedAt: r.last_used_at,
+  editsSpaces: r.edits_spaces === true,
+  editsData: r.edits_data === true
+})
 
 // PostgREST and Postgres for "no such table" and "no such function".
 const MISSING = new Set(['PGRST205', 'PGRST202', '42P01', '42883'])
 export const isMissing = (error: { code?: string } | null): boolean => !!error?.code && MISSING.has(error.code)
-// "no such column" (Postgres, and PostgREST's schema cache): a database before edits_spaces.
+// "no such column" (Postgres, and PostgREST's schema cache): a database before edits_spaces or edits_data.
 const NO_COLUMN = new Set(['42703', 'PGRST204'])
 const noColumn = (error: { code?: string } | null): boolean => !!error?.code && NO_COLUMN.has(error.code)
+export const DATA_NOT_SET_UP = "Tokens that may change data aren't set up on this workspace yet. Ask whoever runs it to apply the latest database migration."
 export const EDITS_NOT_SET_UP = "Tokens that may change spaces aren't set up on this workspace yet. Ask whoever runs it to apply the latest database migration."
 
 // As the signed-in member: row level security shows and deletes only their own tokens.
 export function supabaseAiTokenStore(client: Db): AiTokenStore {
   const base = 'id, name, created_at, last_used_at'
-  const columns = `${base}, edits_spaces`
+  // The newest database first; each later entry is a database one migration older.
+  const columnSets = [`${base}, edits_spaces, edits_data`, `${base}, edits_spaces`, base]
   return {
     async list() {
-      let editsAvailable = true
-      const read = (cols: string) => client.from('ai_tokens').select(cols).order('created_at', { ascending: false }).returns<TokenRow[]>()
-      let { data, error } = await read(columns)
-      if (noColumn(error)) {
-        editsAvailable = false
-        ;({ data, error } = await read(base))
+      for (const columns of columnSets) {
+        const { data, error } = await client.from('ai_tokens').select(columns).order('created_at', { ascending: false }).returns<TokenRow[]>()
+        if (noColumn(error) && columns !== base) continue
+        if (isMissing(error)) return { available: false, tokens: [] }
+        if (error) throw new Error(`reading connection tokens: ${error.message}`)
+        return {
+          available: true,
+          editsAvailable: columns.includes('edits_spaces'),
+          dataAvailable: columns.includes('edits_data'),
+          tokens: ((data ?? []) as TokenRow[]).map(toToken)
+        }
       }
-      if (isMissing(error)) return { available: false, tokens: [] }
-      if (error) throw new Error(`reading connection tokens: ${error.message}`)
-      return { available: true, editsAvailable, tokens: ((data ?? []) as TokenRow[]).map(toToken) }
+      throw new Error('reading connection tokens: no answer')
     },
-    async create(name, hash, editsSpaces) {
-      // The column only when it is asked for, so a read-only token is made on a database without it too.
-      let { data, error } = await client
-        .from('ai_tokens')
-        .insert({ name, token_hash: hash, ...(editsSpaces ? { edits_spaces: true } : {}) })
-        .select(columns)
-        .single<TokenRow>()
-      if (noColumn(error)) {
-        if (editsSpaces) throw new InputError(EDITS_NOT_SET_UP)
-        // Saved already; only reading it back named the missing column.
-        ;({ data, error } = await client.from('ai_tokens').select(base).eq('token_hash', hash).single<TokenRow>())
+    async create(name, hash, editsSpaces, editsData) {
+      // A switch's column only when it is asked for, so a read-only token is made on a database
+      // without it too. One request is one statement: when reading the new row back names a column
+      // the database doesn't have, nothing was saved, and the next try reads back fewer columns.
+      const row = { name, token_hash: hash, ...(editsSpaces ? { edits_spaces: true } : {}), ...(editsData ? { edits_data: true } : {}) }
+      for (const columns of columnSets) {
+        if (editsSpaces && !columns.includes('edits_spaces')) throw new InputError(EDITS_NOT_SET_UP)
+        if (editsData && !columns.includes('edits_data')) throw new InputError(DATA_NOT_SET_UP)
+        const { data, error } = await client.from('ai_tokens').insert(row).select(columns).single<TokenRow>()
+        if (noColumn(error) && columns !== base) continue
+        if (isMissing(error)) return null
+        if (error || !data) throw new Error(`saving a connection token: ${error?.message ?? 'no row'}`)
+        return toToken(data)
       }
-      if (isMissing(error)) return null
-      if (error || !data) throw new Error(`saving a connection token: ${error?.message ?? 'no row'}`)
-      return toToken(data)
+      throw new Error('saving a connection token: no answer')
     },
     async remove(id) {
       const { data, error } = await client.from('ai_tokens').delete().eq('id', id).select('id')
@@ -115,27 +129,33 @@ export const NOT_SET_UP = "Connection tokens aren't set up on this workspace yet
 
 // What POST /api/ai-tokens does. The token itself is returned once and kept nowhere.
 // Any member may make a token that may change spaces: a member's changes stay in their own drafts,
-// and the tools check the tier on every call (mcp-space-tools.ts).
-export async function createAiToken(store: AiTokenStore, body: { name?: unknown; editsSpaces?: unknown }): Promise<(AiToken & { token: string }) | null> {
+// and the tools check the tier on every call (mcp-space-tools.ts). Any member may make one that may
+// change data too: it writes records as them, where they could in the app (mcp-record-tools.ts).
+export async function createAiToken(
+  store: AiTokenStore,
+  body: { name?: unknown; editsSpaces?: unknown; editsData?: unknown }
+): Promise<(AiToken & { token: string }) | null> {
   const name = parseTokenName(body.name)
   const editsSpaces = body.editsSpaces === true
+  const editsData = body.editsData === true
   if (body.editsSpaces !== undefined && typeof body.editsSpaces !== 'boolean') throw new InputError('editsSpaces is true or false.')
+  if (body.editsData !== undefined && typeof body.editsData !== 'boolean') throw new InputError('editsData is true or false.')
   const existing = await store.list()
   if (!existing.available) return null
   if (existing.tokens.length >= TOKENS_MAX) throw new InputError(`You have ${TOKENS_MAX} tokens, which is the most one person can have. Delete one you no longer use.`)
   const token = newToken()
-  const saved = await store.create(name, hashToken(token), editsSpaces)
+  const saved = await store.create(name, hashToken(token), editsSpaces, editsData)
   return saved ? { ...saved, token } : null
 }
 
 // --- From a token to its member (POST /api/mcp) --------------------------------------
 
-// editsSpaces: what the token itself allows. The member's tier is checked separately, on each write.
-export type TokenOwner = { userId: string; email: string; editsSpaces?: boolean }
+// editsSpaces, editsData: what the token itself allows. What the member may do is checked separately, on each write.
+export type TokenOwner = { userId: string; email: string; editsSpaces?: boolean; editsData?: boolean }
 
 // 'unauthenticated': not a token, or one that was deleted. 'forbidden': the member is suspended or
 // no longer a member. 'unavailable': Supabase couldn't answer. 'not-set-up': no tokens table yet.
-export type TokenUser = AuthedUser & { editsSpaces?: boolean }
+export type TokenUser = AuthedUser & { editsSpaces?: boolean; editsData?: boolean }
 export type TokenResult = TokenUser | 'unauthenticated' | 'forbidden' | 'unavailable' | 'not-set-up'
 
 export type TokenAuthDeps = {
@@ -166,7 +186,8 @@ export function createTokenAuth(deps: TokenAuthDeps) {
       if (typeof user === 'string') return user
       // The session must be the token owner's, whatever the email resolved to.
       if (user.id !== owner.userId) return 'unauthenticated'
-      return owner.editsSpaces ? { ...user, editsSpaces: true } : user
+      if (!owner.editsSpaces && !owner.editsData) return user
+      return { ...user, ...(owner.editsSpaces ? { editsSpaces: true } : {}), ...(owner.editsData ? { editsData: true } : {}) }
     }
     return 'unavailable'
   }
@@ -217,10 +238,11 @@ export async function supabaseTokenOwner(hash: string): Promise<TokenOwner | nul
   const row = ((data ?? []) as { user_id: string; email: string | null }[])[0]
   // No email, no session to open: the app's sign-in is by email.
   if (!row?.email) return null
-  // A database without the column yet (an older migration) reads as read-only.
-  const edits = await service.rpc('ai_token_edits_spaces', { p_hash: hash })
+  // A database without a switch's column yet (an older migration) reads as read-only, and so does a failed read.
+  const [edits, editsData] = await Promise.all([service.rpc('ai_token_edits_spaces', { p_hash: hash }), service.rpc('ai_token_edits_data', { p_hash: hash })])
   if (edits.error && !isMissing(edits.error)) console.error(`connection tokens: reading edits_spaces failed: ${edits.error.message}`)
-  return { userId: row.user_id, email: row.email, editsSpaces: edits.data === true }
+  if (editsData.error && !isMissing(editsData.error)) console.error(`connection tokens: reading edits_data failed: ${editsData.error.message}`)
+  return { userId: row.user_id, email: row.email, editsSpaces: edits.data === true, editsData: editsData.data === true }
 }
 
 export const supabaseTokenAuth = () => createTokenAuth({ owner: supabaseTokenOwner, session: memberSessions(), verify: verifyToken })

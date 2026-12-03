@@ -6,7 +6,11 @@
 //   .tamari/shell/       the installed shell, a clone of a Tamari release tag (gitignored)
 //   .tamari/vercel/      the folder CI deploys to Vercel: that tag plus the org's spaces as real
 //                        files (gitignored; `tamari vercel prepare`, runtime: vercel only)
-import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+//
+// A folder can also hold several orgs, one per `.tamari/<org>/` with the same layout inside
+// (`.tamari/<org>/tamari.yaml`, `.tamari/<org>/spaces/`, ...). Only Tamari Desktop opens those
+// (desktop/launcher.ts, the `org` arguments below); the `tamari` command works on the single-org layout.
+import { existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { CONFIG_YAML_NAMES, LEGACY_SPACE_DIR, SPACE_DIR } from '../app/lib/legacy'
 
@@ -118,7 +122,12 @@ const HOMES = [SPACE_DIR, LEGACY_SPACE_DIR]
  * `.tamari/tamari.yaml`, else `.miso/miso.yaml` (a repo from before the rename; either file name
  * works in either folder). With none of them, where `tamari init` would write.
  */
-export function orgHome(root: string): { dir: string; config: string } {
+export function orgHome(root: string, org = ''): { dir: string; config: string } {
+  if (org) {
+    const dir = join(SPACE_DIR, checkOrgName(org))
+    const name = CONFIG_YAML_NAMES.find(n => existsSync(join(root, dir, n))) ?? CONFIG_YAML_NAMES[0]!
+    return { dir, config: join(dir, name) }
+  }
   for (const dir of HOMES) {
     for (const name of CONFIG_YAML_NAMES) {
       if (existsSync(join(root, dir, name))) return { dir, config: join(dir, name) }
@@ -127,8 +136,43 @@ export function orgHome(root: string): { dir: string; config: string } {
   return { dir: SPACE_DIR, config: CONFIG }
 }
 
-/** True when `root` already has a config file, in either layout. */
-export const hasConfig = (root: string): boolean => existsSync(join(root, orgHome(root).config))
+/** True when `root` already has a config file, in either layout (or in `.tamari/<org>/` for a named org). */
+export const hasConfig = (root: string, org = ''): boolean => existsSync(join(root, orgHome(root, org).config))
+
+// Folders in .tamari/ that belong to the single-org layout, never an org's name.
+const NOT_ORGS = new Set(['spaces', 'shell', 'shell.next', 'shell.prev', 'vercel', 'migrations', 'packages', 'chats', 'files', 'node_modules'])
+const ORG_NAME = /^[a-z0-9][a-z0-9-]*$/
+
+/** An org name from outside (the desktop app passes it): the rule of `name:` in tamari.yaml. */
+export function checkOrgName(org: string): string {
+  if (!ORG_NAME.test(org) || NOT_ORGS.has(org)) throw new Error(`${JSON.stringify(org)} is not an org name (lowercase letters, digits and dashes)`)
+  return org
+}
+
+const isDir = (p: string): boolean => {
+  try {
+    return statSync(p).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The orgs in a folder: '' for the single-org layout (`.tamari/` or `.miso/` with a config or
+ * spaces), then each `.tamari/<org>/` that has a tamari.yaml or a spaces/ folder, by name. A folder
+ * with neither is one new single-org folder: [''].
+ */
+export function listOrgs(root: string): string[] {
+  const home = join(root, SPACE_DIR)
+  const named = isDir(home)
+    ? readdirSync(home)
+        .filter(name => ORG_NAME.test(name) && !NOT_ORGS.has(name))
+        .filter(name => isDir(join(home, name, 'spaces')) || CONFIG_YAML_NAMES.some(n => existsSync(join(home, name, n))))
+        .sort()
+    : []
+  const single = hasConfig(root) || HOMES.some(dir => isDir(join(root, dir, 'spaces')))
+  return single || !named.length ? ['', ...named] : named
+}
 
 export const GITIGNORE = ['shell/', 'shell.next/', 'shell.prev/', 'vercel/', 'node_modules/', '.build/', '.cache/', ''].join('\n')
 

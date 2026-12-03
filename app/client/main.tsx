@@ -6,13 +6,14 @@ import type { ClientConfig } from '../lib/types'
 import { App } from './App'
 import { LoginScreen } from './components/LoginScreen'
 import { WaitingScreen } from './components/WaitingScreen'
-import { HttpError } from './lib/http'
+import { HttpError, NeedsDatabase } from './lib/http'
+import { setLocal, takeLocalToken, useLocal } from './lib/local'
 import { catalogQuery, keys, manifestQuery, meQuery, workspaceQuery } from './lib/queries'
 import { installScrollbars } from './lib/scrollbars'
 import { loadBrandFonts } from './lib/theme'
 import { CODE_NOT_EXCHANGED, LINK_USED, linkNotice, withoutLinkParams } from './lib/sign-in'
 import { Toaster } from './lib/toast'
-import { getSupabase, setSupabase } from './runtime/session'
+import { getSupabase, setLocalToken, setSupabase } from './runtime/session'
 import { TooltipProvider } from './ui/tooltip'
 import { APP_NAME, escapeHtml, setAppName, WORDMARK } from '../lib/brand'
 
@@ -23,7 +24,8 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       refetchOnWindowFocus: false,
-      retry: (count, error) => !(error instanceof HttpError && (error.status === 401 || error.status === 403)) && count < 2
+      // Asking again changes nothing for a refused session, nor for a page that needs a database the workspace doesn't have.
+      retry: (count, error) => !(error instanceof NeedsDatabase) && !(error instanceof HttpError && (error.status === 401 || error.status === 403)) && count < 2
     }
   }
 })
@@ -55,9 +57,19 @@ const EXPIRED = 'Your session expired. Sign in again.'
 function Gate({ email, onRefused }: { email: string | undefined; onRefused: (notice: string) => void }) {
   const me = useQuery(meQuery)
   const status = me.error instanceof HttpError ? me.error.status : undefined
+  const { asOwner } = useLocal()
   useEffect(() => {
-    if (status === 401) onRefused(EXPIRED)
-  }, [status, onRefused])
+    if (status === 401 && !asOwner) onRefused(EXPIRED)
+  }, [status, onRefused, asOwner])
+  // Local mode has no sign-in to fall back to: the window's token is missing or from an earlier run.
+  if (asOwner && status === 401) {
+    return (
+      <div className="flex h-dvh flex-col items-center justify-center gap-1 p-6 text-center text-sm">
+        <p className="font-medium">This window lost its link to the workspace.</p>
+        <p className="text-muted-foreground">Open the workspace again from {APP_NAME} Desktop.</p>
+      </div>
+    )
+  }
   if (status === 403) {
     // The workspace and catalog were refused too while waiting: drop them, so the app starts from a
     // fresh load once /api/me lets the person in, instead of flashing "Couldn't load the workspace".
@@ -74,12 +86,18 @@ function Gate({ email, onRefused }: { email: string | undefined; onRefused: (not
 function Root({ linkProblem, hadCode, config }: { linkProblem?: string; hadCode: boolean; config: ClientConfig }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(linkProblem)
+  // Without a database (lib/local.ts) nobody signs in: the app shows at once, as the local owner.
+  const { asOwner } = useLocal()
   const refuse = useCallback((next: string) => {
     setNotice(next)
     void getSupabase().auth.signOut()
   }, [])
 
   useEffect(() => {
+    if (asOwner) {
+      prefetchSignedIn()
+      return
+    }
     const supabase = getSupabase()
     void supabase.auth.getSession().then(({ data }) => {
       // By now Supabase has read the link (detectSessionInUrl); drop its leftovers from the address.
@@ -101,13 +119,18 @@ function Root({ linkProblem, hadCode, config }: { linkProblem?: string; hadCode:
       if (!next) queryClient.clear()
     })
     return () => data.subscription.unsubscribe()
-  }, [linkProblem, hadCode])
+  }, [linkProblem, hadCode, asOwner])
 
-  if (session === undefined) return null
+  if (session === undefined && !asOwner) return null
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        {session ? <Gate email={session.user.email} onRefused={refuse} /> : <LoginScreen notice={notice} supabaseUrl={config.supabaseUrl} publishableKey={config.supabasePublishableKey} />}
+        {/* One Gate for both, so the app stays mounted when a database connects and the owner signs in. */}
+        {asOwner || session ? (
+          <Gate email={session?.user.email} onRefused={refuse} />
+        ) : (
+          <LoginScreen notice={notice} supabaseUrl={config.supabaseUrl} publishableKey={config.supabasePublishableKey} />
+        )}
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
@@ -134,9 +157,27 @@ async function boot() {
   // Read before Supabase sees the address: it consumes the link when the client is created.
   let linkProblem = linkNotice(location.search, location.hash)
   const hadCode = new URLSearchParams(location.search).has('code')
+  // Tamari Desktop opens a workspace that runs without a database with its token in the address.
+  const local = takeLocalToken(location.href, localStorage)
+  if (local.cleaned !== null) history.replaceState(history.state, '', local.cleaned)
   const config = await loadConfig()
   if (config.appName) setAppName(config.appName)
   document.title = WORDMARK
+  // Local mode (server/local.ts): no database, so no Supabase client and no sign-in. The token
+  // rides where a session's would, also in the cookie <img> requests send.
+  if (config.local && config.local.database !== 'ready') {
+    setLocalToken(local.token)
+    // It doesn't expire the way a session does: kept for as long as the browser keeps a cookie.
+    if (local.token) document.cookie = `tamari_token=${local.token}; Path=/api/files; SameSite=Lax; Max-Age=31536000`
+    setLocal({ status: config.local, asOwner: true })
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <Root linkProblem={undefined} hadCode={false} config={config} />
+      </StrictMode>
+    )
+    return
+  }
+  setLocal({ status: config.local ?? null, asOwner: false })
   setSupabase(
     createClient(config.supabaseUrl, config.supabasePublishableKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' }

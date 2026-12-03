@@ -22,6 +22,8 @@ let inserted: string[] = []
 const MANUAL = 'space-0123456789abcdef0123456789abcdef'
 let tabUpdate: Response | null = null
 let subspaceDelete: Response | null = null
+let spaceDelete: Response | null = null
+let spaceDeletion: Response | null = null
 let editSpace: Response | null = null
 let fetchSpy: ReturnType<typeof spyOn>
 beforeEach(() => {
@@ -32,6 +34,8 @@ beforeEach(() => {
   inserted = []
   tabUpdate = null
   subspaceDelete = null
+  spaceDelete = null
+  spaceDeletion = null
   editSpace = null
   // Supabase as these routes reach it: the database still holds `gone`, a space spaces.json dropped.
   fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -51,6 +55,10 @@ beforeEach(() => {
       return json({ id: MANUAL, slug: 'design', name: p_name, folder: null, previous_slugs: [], position: 1, theme: {}, icon: null, symbol: p_symbol, parent_id: null })
     }
     if (url.includes('/rest/v1/rpc/delete_subspace')) return subspaceDelete ?? json(null)
+    if (url.includes('/rest/v1/rpc/delete_space')) return spaceDelete ?? json(null)
+    if (url.includes('/rest/v1/rpc/space_deletion')) {
+      return spaceDeletion ?? json({ subspaces: 1, tabs: 3, widgets: 2, records: 0, collections: [] })
+    }
     if (url.includes('/rest/v1/rpc/edit_space')) {
       if (editSpace) return editSpace
       const { p_name, p_symbol } = JSON.parse(String(init?.body))
@@ -215,6 +223,73 @@ test('deleting a space that is no subspace is a 400', async () => {
   expect((await subspace('/api/spaces/sub-1', 'DELETE')).status).toBe(200)
   subspaceDelete = json({ code: 'P0002', message: 'no such subspace' }, 400)
   expect((await subspace('/api/spaces/ops', 'DELETE')).status).toBe(400)
+})
+
+const rpcCalls = (name: string) => calls.filter(c => c.url.includes(`/rest/v1/rpc/${name}`))
+const manualPath = `/api/spaces/${MANUAL}`
+
+test('admins and owners delete a space made in the app; a member reaches no database', async () => {
+  expect((await app('member').request(manualPath, { method: 'DELETE' })).status).toBe(403)
+  expect((await app('member').request(`${manualPath}/deletion`)).status).toBe(403)
+  expect(rpcCalls('delete_space')).toHaveLength(0)
+  expect(rpcCalls('space_deletion')).toHaveLength(0)
+  for (const tier of ['admin', 'owner'] as const) {
+    calls = []
+    const res = await app(tier).request(manualPath, { method: 'DELETE' })
+    expect(res.status).toBe(200)
+    expect(JSON.parse(rpcCalls('delete_space')[0]!.body)).toEqual({ p_space: MANUAL })
+    // Never the subspace function, which would move records to a parent.
+    expect(rpcCalls('delete_subspace')).toHaveLength(0)
+  }
+  // The database has the last word on who.
+  spaceDelete = json({ code: '42501', message: 'only admins and owners delete a space they see' }, 403)
+  expect((await app('admin').request(manualPath, { method: 'DELETE' })).status).toBe(403)
+})
+
+test('only a space made in the app is deleted this way: a spaces.json space and a subspace never reach delete_space', async () => {
+  // An admin: refused as before (only owners delete subspaces), and nothing is called.
+  expect((await app('admin').request('/api/spaces/ops', { method: 'DELETE' })).status).toBe(403)
+  expect((await app('admin').request('/api/spaces/sub-1', { method: 'DELETE' })).status).toBe(403)
+  // An owner: the subspace function, which refuses a top-level space.
+  subspaceDelete = json({ code: 'P0002', message: 'no such subspace' }, 400)
+  expect((await app('owner').request('/api/spaces/ops', { method: 'DELETE' })).status).toBe(400)
+  expect((await app('owner').request('/api/spaces/ops/deletion')).status).toBe(400)
+  expect(rpcCalls('delete_space')).toHaveLength(0)
+  expect(rpcCalls('space_deletion')).toHaveLength(0)
+  // An id of the right shape that the database doesn't hold as an app-made space.
+  spaceDelete = json({ code: 'P0002', message: 'no such space made in the app' }, 400)
+  expect((await app('owner').request(manualPath, { method: 'DELETE' })).status).toBe(404)
+  spaceDeletion = json({ code: 'P0002', message: 'no such space made in the app' }, 400)
+  expect((await app('owner').request(`${manualPath}/deletion`)).status).toBe(404)
+})
+
+test('a space that still holds shared records is not deleted: 409 with how many', async () => {
+  spaceDelete = json({ code: '23503', message: 'the space still holds 12 shared records', details: '12' }, 409)
+  const res = await app('admin').request(manualPath, { method: 'DELETE' })
+  expect(res.status).toBe(409)
+  expect(((await res.json()) as { error: string }).error).toBe('The space still holds 12 shared records. Nothing was deleted. Delete or move the records first.')
+  spaceDelete = json({ code: '23503', message: 'the space still holds 1 shared records', details: '1' }, 409)
+  expect(((await (await app('admin').request(manualPath, { method: 'DELETE' })).json()) as { error: string }).error).toStartWith('The space still holds 1 shared record. ')
+})
+
+test('the dialog is told what a delete removes and which records block it', async () => {
+  const removes = await app('admin').request(`${manualPath}/deletion`)
+  expect(removes.status).toBe(200)
+  expect(await removes.json()).toEqual({ subspaces: 1, tabs: 3, widgets: 2, records: 0, collections: [] })
+  expect(JSON.parse(rpcCalls('space_deletion')[0]!.body)).toEqual({ p_space: MANUAL })
+  spaceDeletion = json({ subspaces: 0, tabs: 1, widgets: 0, records: 12, collections: [{ name: 'tasks', records: 10 }, { name: 'notes', records: 2 }, { nope: 1 }] })
+  expect(await (await app('owner').request(`${manualPath}/deletion`)).json()).toEqual({
+    subspaces: 0,
+    tabs: 1,
+    widgets: 0,
+    records: 12,
+    collections: [
+      { name: 'tasks', records: 10 },
+      { name: 'notes', records: 2 }
+    ]
+  })
+  // Asking deletes nothing.
+  expect(rpcCalls('delete_space')).toHaveLength(0)
 })
 
 test('everyone reads the organisation look; only admins and owners change it, with preset names only', async () => {

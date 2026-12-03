@@ -17,7 +17,7 @@
     "build": "bun app/build.ts",
     "start": "bun app/dev.ts --no-build",
     "typecheck": "tsc --noEmit -p app",
-    "test": "bun test app packages cli scripts/publish-public scripts/night-shift",
+    "test": "bun test app packages cli desktop scripts/publish-public scripts/night-shift",
     "supabase:setup": "bun scripts/supabase-setup.ts",
     "postinstall": "bun scripts/install-spaces.ts"
   },

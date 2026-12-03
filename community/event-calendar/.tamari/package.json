@@ -1,0 +1,10 @@
+{
+  "name": "event-calendar",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@date-fns/tz": "^1.5.0",
+    "date-fns": "^4.4.0",
+    "react-day-picker": "^10.0.2"
+  }
+}

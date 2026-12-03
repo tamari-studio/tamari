@@ -32,6 +32,7 @@ import type {
   SpaceAccessChange,
   SpaceAccessResponse,
   SpaceAccessRule,
+  SpaceDeletion,
   SpaceLayout,
   Tab,
   TabRef,
@@ -43,6 +44,7 @@ import type {
 } from '../../lib/types'
 import type { UsageAction, UsageReport } from '../../lib/usage'
 import { getSupabase } from '../runtime/session'
+import { useLocal } from './local'
 import { api, HttpError, staticJson } from './http'
 import { trackAction } from './usage'
 import { toast } from './toast'
@@ -430,6 +432,15 @@ export function useRecords(collection: string | undefined) {
   })
 }
 
+// One record by its key (none or one), for a link to a record the newest 200 don't hold.
+export function useRecord(collection: string, key: string | undefined) {
+  return useQuery({
+    queryKey: [...keys.records(collection), 'key', key ?? ''],
+    queryFn: () => api<SharedRecord[]>(`/api/records/${encodeURIComponent(collection)}?key=${encodeURIComponent(key!)}`),
+    enabled: key !== undefined
+  })
+}
+
 // --- Workspace mutations ----------------------------------------------------------
 
 function patchWorkspace(qc: QueryClient, update: (w: Workspace) => Workspace): Workspace | undefined {
@@ -613,6 +624,29 @@ export function useDeleteSubspace() {
   })
 }
 
+// A space made in the app (Settings → Organisation), with its subspaces. Admins and owners; the API
+// refuses anyone else, a space with code, and a space that still holds shared records.
+export function useDeleteSpace() {
+  return useWorkspaceMutation<{ spaceId: string }>({
+    run: ({ spaceId }) => api(`/api/spaces/${encodeURIComponent(spaceId)}`, { method: 'DELETE' }),
+    optimistic: (w, { spaceId }) => {
+      const gone = new Set(w.spaces.filter(s => s.id === spaceId || s.parentId === spaceId).map(s => s.id))
+      return {
+        spaces: w.spaces.filter(s => !gone.has(s.id)),
+        tabs: w.tabs.filter(t => !gone.has(t.spaceId)),
+        layouts: w.layouts.filter(l => !gone.has(l.spaceId))
+      }
+    },
+    error: "Couldn't delete the space",
+    action: 'space.delete',
+    spaceOf: () => null
+  })
+}
+
+// What the delete would take along and what blocks it, read when someone selects Delete (never cached:
+// the answer has to be the one from this moment).
+export const spaceDeletion = (spaceId: string) => api<SpaceDeletion>(`/api/spaces/${encodeURIComponent(spaceId)}/deletion`)
+
 // --- Organisation settings ------------------------------------------------------------
 
 // Everyone reads the organisation's look; Realtime brings an admin's change (useLiveUpdates).
@@ -716,7 +750,10 @@ export function useDeleteConnector() {
 
 export function useLiveUpdates(): void {
   const qc = useQueryClient()
+  // Without a database (lib/local.ts) nobody else changes anything, and there is nothing to listen to.
+  const { asOwner } = useLocal()
   useEffect(() => {
+    if (asOwner) return
     const supabase = getSupabase()
     let timer: ReturnType<typeof setTimeout> | undefined
     let subscribedBefore = false
@@ -753,5 +790,5 @@ export function useLiveUpdates(): void {
       clearTimeout(timer)
       void supabase.removeChannel(channel)
     }
-  }, [qc])
+  }, [qc, asOwner])
 }

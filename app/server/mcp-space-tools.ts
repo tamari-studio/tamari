@@ -302,19 +302,20 @@ export const SPACE_TOOLS: Tool[] = [
   tool({
     name: 'edit_layout',
     title: "Set a space's widget grid",
-    description: "Sets the widgets on a space's grid: each a widget ref ('<folder>/<widget>') with its cell (x, y) and size (w, h) on a 12-column grid.",
+    description:
+      "Sets the widgets on a space's grid, in the order given: each a widget ref ('<folder>/<widget>') with an optional size in cells (w and h, 2 to 14; 2×2 when left out). The grid arranges them itself, so there are no positions.",
     writes: true,
     input: {
       space: spaceArg,
       widgets: z
-        .array(z.object({ ref: z.string().min(1).max(200), x: z.number().int().min(0).max(100), y: z.number().int().min(0).max(1000), w: z.number().int().min(1).max(12), h: z.number().int().min(1).max(50) }))
+        .array(z.object({ ref: z.string().min(1).max(200), w: z.number().int().min(2).max(14).optional(), h: z.number().int().min(2).max(14).optional() }))
         .max(50)
     },
     async run(ctx, { space, widgets }) {
       const editor = await requireEditor(ctx)
       const own = editor.admin ? undefined : await seenEntry(ctx, space, editor)
       const { id } = await spaceId(ctx, space, own?.id)
-      await api(ctx)('PUT', `/api/spaces/${encodeURIComponent(id)}/layout`, { widgets })
+      await api(ctx)('PUT', `/api/spaces/${encodeURIComponent(id)}/layout`, { widgets: widgets.map(w => ({ ...w, grid: 14 })) })
       return { space, widgets: widgets.length }
     }
   })

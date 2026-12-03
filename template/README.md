@@ -56,7 +56,7 @@ Then:
 1. In a clone under `bun run dev`, reload the page. In an org repo, commit `.tamari/spaces` and run
    `tamari install` (or push, when the app is deployed from the repo).
 2. The space is last in the sidebar. Open it and select **Try it with examples**.
-3. Add its widget on the **Widgets** tab with **Edit widgets**.
+3. Add its widget on the **Widgets** tab with the **+** tile.
 4. When you have added rows of your own, select **Remove examples**.
 
 You can add more than one template. Each keeps its rows in its own collection. More spaces, some of them blueprints your coding agent builds, are in `community/`

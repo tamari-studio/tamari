@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { IconMessageChatbot, IconPlus, IconSwitchHorizontal } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Space } from '../lib/types'
 import { DraftGate } from './components/DraftGate'
@@ -7,7 +8,12 @@ import { SpaceScreen } from './components/SpaceScreen'
 import { ConnectAgentBanner } from './components/ConnectAgentBanner'
 import { PreviewBanner } from './components/PreviewBanner'
 import { MobileNav, Sidebar } from './components/Sidebar'
-import { TabSearch } from './components/TabSearch'
+import { TabSearch, type PaletteAction } from './components/TabSearch'
+import { AgentChat, switchWorkspace, useAgentChatToggle, useDesktop } from './components/AgentChat'
+import { NeedsDatabase } from './components/NeedsDatabase'
+import { useLocal } from './lib/local'
+import { openWorkspace, useWorkspaces } from './components/WorkspaceSwitcher'
+import { rowKey } from './lib/workspaces'
 import { useActivityHeartbeat } from './lib/activity'
 import { trackView, useUsageTracking } from './lib/usage'
 import { resolveOpen } from './lib/open-ref'
@@ -19,10 +25,11 @@ import { keepQuery, navigate, tabPath, useRoute, type Route } from './lib/router
 import { inSidebarOrder, spaceLabel } from './lib/subspaces'
 import { applyTheme } from './lib/theme'
 import { toast } from './lib/toast'
-import { ConnectorsPage } from './pages/ConnectorsPage'
+import { ConnectorsPage, WorkspaceDatabase } from './pages/ConnectorsPage'
 import { DataPage } from './pages/DataPage'
 import { PeoplePage } from './pages/PeoplePage'
 import { SettingsPage } from './pages/SettingsPage'
+import { FilesPage } from './pages/FilesPage'
 import { ProposalsPage } from './pages/ProposalsPage'
 import { UsagePage } from './pages/UsagePage'
 import { setBridge, setCurrentSpace } from './runtime/session'
@@ -38,7 +45,8 @@ const PAGE_TITLE: Record<Exclude<Route['page'], 'home' | 'space'>, string> = {
   'space-access': 'People & access',
   usage: 'Usage',
   proposals: 'Proposals',
-  settings: 'Settings'
+  settings: 'Settings',
+  files: 'Files'
 }
 
 function findSpace(spaces: Space[], slug: string): Space | undefined {
@@ -54,6 +62,34 @@ export function App() {
   const catalog = useQuery(catalogQuery).data
   const allViews = useMemo(() => new Map((catalog?.applets ?? []).filter(a => a.kind === 'view').map(a => [`view:${a.ref}`, a])), [catalog])
   const queryClient = useQueryClient()
+  // Inside Tamari Desktop: the agent chat panel, and the workspaces in ⌘K.
+  const desktop = useDesktop().isSuccess
+  const workspaces = useWorkspaces()
+  const [agentOpen, setAgentOpen] = useState(false)
+  // The sidebar's and the phone menu's "Chat with the agent".
+  useAgentChatToggle(useCallback(() => setAgentOpen(open => !open), []))
+  // Without a database (lib/local.ts): the pages that live in one say so instead of loading.
+  const noDatabase = useLocal().asOwner
+  const [agentDraft, setAgentDraft] = useState<string>()
+  const clearDraft = useCallback(() => setAgentDraft(undefined), [])
+  const actions = useMemo<PaletteAction[]>(
+    () =>
+      desktop
+        ? [
+            { key: 'agent', title: 'Chat with the agent', icon: IconMessageChatbot, run: () => setAgentOpen(true) },
+            {
+              key: 'switch',
+              title: 'Add workspace',
+              icon: IconPlus,
+              run: () => void switchWorkspace().catch(err => toast(err instanceof Error ? err.message : String(err), 'error'))
+            },
+            ...workspaces
+              .filter(w => w.status !== 'current')
+              .map(w => ({ key: `workspace-${rowKey(w)}`, title: `Switch to ${w.name}`, icon: IconSwitchHorizontal, run: () => openWorkspace(w) }))
+          ]
+        : [],
+    [desktop, workspaces]
+  )
   // Access changed (the workspace shows other spaces than the catalog): read the catalog again,
   // once per workspace update, so a disagreement the server keeps can't loop.
   const checkedAt = useRef(0)
@@ -127,12 +163,17 @@ export function App() {
       },
       canOpen: (fromFolder, tab) => resolveOpen(fromFolder, tab, context).kind === 'open',
       sendChatMessage(_fromFolder, message) {
+        if (desktop) {
+          setAgentDraft(message)
+          setAgentOpen(true)
+          return
+        }
         void navigator.clipboard?.writeText(message).catch(() => {})
         toast("Chat isn't part of this app yet. The message is on your clipboard.")
       }
     })
     return () => setBridge(null)
-  }, [space, workspace.data?.spaces, applets, allViews, openTab])
+  }, [space, workspace.data?.spaces, applets, allViews, openTab, desktop])
 
   if (workspace.isPending) {
     return (
@@ -158,10 +199,11 @@ export function App() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-muted">
       <PreviewBanner />
-      <ConnectAgentBanner />
+      {/* Its card sits bottom right, over the agent panel's message box. */}
+      {!agentOpen && !noDatabase && <ConnectAgentBanner />}
       <div className="flex min-h-0 flex-1">
         <Sidebar spaces={listed} />
-        <TabSearch spaces={listed} tabs={workspace.data.tabs} />
+        <TabSearch spaces={listed} tabs={workspace.data.tabs} actions={actions} />
         <Onboarding space={space} />
         <div className="min-w-0 flex-1 overflow-auto">
           {/* A space has the menu in its tab strip; every other screen gets it here, or a phone has no way out. */}
@@ -170,13 +212,29 @@ export function App() {
               <MobileNav label={title ?? 'Menu'} spaces={listed} />
             </div>
           )}
-          {route.page === 'connectors' && <ConnectorsPage />}
-          {route.page === 'members' && <PeoplePage tab={route.tab ?? 'members'} />}
-          {route.page === 'space-access' && <PeoplePage tab="spaces" />}
-          {route.page === 'usage' && <UsagePage />}
-          {route.page === 'proposals' && <ProposalsPage />}
+          {route.page === 'connectors' && !noDatabase && <ConnectorsPage />}
+          {route.page === 'connectors' && noDatabase && (
+            <>
+              <NeedsDatabase title="Connectors" what="The keys your spaces use to reach other services are kept in a database, so nobody reads them from a file." />
+              {desktop && (
+                <ul className="mx-auto -mt-2 grid w-full max-w-3xl gap-3 px-6 pb-6 max-md:px-4">
+                  <WorkspaceDatabase />
+                </ul>
+              )}
+            </>
+          )}
+          {(route.page === 'members' || route.page === 'space-access') &&
+            (noDatabase ? (
+              <NeedsDatabase title="People & access" what="Members, their roles and teams, and who sees which space are kept in a database." />
+            ) : (
+              <PeoplePage tab={route.page === 'members' ? (route.tab ?? 'members') : 'spaces'} />
+            ))}
+          {route.page === 'usage' && (noDatabase ? <NeedsDatabase title="Usage" what="How the workspace is used is counted per member, in a database." /> : <UsagePage />)}
+          {route.page === 'proposals' &&
+            (noDatabase ? <NeedsDatabase title="Proposals" what="Proposed changes to a space are reviewed by the team's admins, who sign in through a database." /> : <ProposalsPage />)}
+          {route.page === 'files' && desktop && <FilesPage key={route.path} path={route.path} />}
           {route.page === 'settings' && <SettingsPage tab={route.tab ?? 'personal'} />}
-          {route.page === 'shared-data' && <DataPage collection={route.collection} />}
+          {route.page === 'shared-data' && <DataPage key={`${route.collection ?? ''}/${route.record ?? ''}`} collection={route.collection} record={route.record} />}
           {route.page === 'space' && space && gated && (
             <DraftGate name={space.name} onOpen={() => setOpenedDrafts(opened => new Set([...opened, space.id]))} />
           )}
@@ -193,10 +251,11 @@ export function App() {
           {route.page === 'space' && !space && (
             <div className="flex h-full flex-col items-center justify-center gap-1 p-6 text-center text-sm">
               <p className="font-medium">There's no space called {route.slug}.</p>
-              <p className="text-muted-foreground">It may have been renamed, or it isn't open to you. Pick a space from the menu.</p>
+              <p className="text-muted-foreground">It may have been renamed or deleted, or it isn't open to you. Pick a space from the menu.</p>
             </div>
           )}
         </div>
+        {desktop && agentOpen && <AgentChat onClose={() => setAgentOpen(false)} draft={agentDraft} onDraftUsed={clearDraft} />}
       </div>
     </div>
   )

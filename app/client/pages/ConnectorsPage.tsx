@@ -13,6 +13,7 @@ import {
   IconBrandSupabase,
   IconCalendar,
   IconCircleCheck,
+  IconDatabase,
   IconExternalLink,
   IconLock,
   IconPlug,
@@ -33,6 +34,9 @@ import {
 } from '../../lib/connectors'
 import type { Connector, ConnectorConfig, ConnectorKind, ConnectorScope, Space } from '../../lib/types'
 import { hasAtLeast } from '../../vendor/dto-core/tier'
+import { useQuery } from '@tanstack/react-query'
+import { useDesktop } from '../components/AgentChat'
+import { api } from '../lib/http'
 import { useConnectors, useCreateConnector, useDeleteConnector, useMe, useSignInKinds, useStartConnect, useUpdateConnector, useWorkspace } from '../lib/queries'
 import { topLevel } from '../lib/subspaces'
 import { toast } from '../lib/toast'
@@ -151,6 +155,9 @@ export function ConnectorsPage() {
   const shownConnected = all.filter(c => matches(c.name, CONNECTOR_KINDS[c.kind].label))
   const shownAvailable = available.filter(kind => matches(CONNECTOR_KINDS[kind].label, CONNECTOR_KINDS[kind].description))
   const managing = all.find(c => c.id === managingId) ?? null
+  // Tamari Desktop: the open workspace's own database, changed here by its admins and owners.
+  const hasDatabase = useDesktop().isSuccess && canEdit
+  const showDatabase = hasDatabase && matches('Workspace database', 'Supabase')
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-6 max-md:p-4">
@@ -202,7 +209,7 @@ export function ConnectorsPage() {
             <h2 id="connectors-connected" className="text-sm font-medium">
               In this workspace
             </h2>
-            {all.length === 0 ? (
+            {all.length === 0 && !hasDatabase ? (
               <div className="flex flex-col items-center gap-2 rounded-xl bg-background p-8 text-center text-sm text-muted-foreground shadow-xs">
                 <IconPlug size={24} stroke={1.5} aria-hidden />
                 <p>
@@ -213,10 +220,11 @@ export function ConnectorsPage() {
                       : 'Nothing is connected yet. An admin or owner can connect a service here.'}
                 </p>
               </div>
-            ) : shownConnected.length === 0 ? (
+            ) : shownConnected.length === 0 && !showDatabase ? (
               <p className="text-sm text-muted-foreground">No connected service matches "{query.trim()}".</p>
             ) : (
               <ul className="grid gap-3 sm:grid-cols-2">
+                {showDatabase && <WorkspaceDatabase />}
                 {shownConnected.map(connector => {
                   const status = connectorStatus(connector)
                   const mine = connector.scope === 'personal'
@@ -451,6 +459,103 @@ function useConnectorForm(kind: ConnectorKind, existing: Connector | null, signs
     </>
   )
   return { name, config, filled, fields }
+}
+
+type DesktopEnv = { file: string; url: string; publishable: boolean; secret: boolean }
+
+/**
+ * Tamari Desktop only: the Supabase project the open workspace itself runs on, saved into its .env
+ * (desktop/env-file.ts). Not a connector row: spaces don't read it, and it applies on a restart.
+ */
+export function WorkspaceDatabase() {
+  const env = useQuery({ queryKey: ['desktop-env'], queryFn: () => api<DesktopEnv>('/api/desktop/env'), retry: false })
+  const [open, setOpen] = useState(false)
+  const [url, setUrl] = useState('')
+  const [publishableKey, setPublishable] = useState('')
+  const [secretKey, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const saved = env.data
+  useEffect(() => setUrl(saved?.url ?? ''), [saved?.url, open])
+  // Keys apply when the workspace starts: save, then start it again on the new database.
+  const apply = async (body: unknown, done: string) => {
+    setBusy(true)
+    try {
+      await api('/api/desktop/env', { method: 'POST', body })
+      toast(done)
+      await api('/api/desktop/reopen', { method: 'POST' })
+    } catch (error) {
+      toast((error as Error).message, 'error')
+      setBusy(false)
+    }
+  }
+  const host = saved?.url ? saved.url.replace(/^https?:\/\//, '') : ''
+  // A saved key is never sent back: the field stays empty and keeps it.
+  const keyHint = (set: boolean | undefined) => (set ? 'Saved. Leave empty to keep it.' : undefined)
+  // KindIcon's tile, with a database in it: the lightning mark is the Supabase connector's.
+  const icon = (
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-foreground" aria-hidden>
+      <IconDatabase size={20} stroke={1.5} />
+    </span>
+  )
+  return (
+    <li className="flex flex-col gap-3 rounded-xl bg-background p-4 shadow-xs">
+      <div className="flex items-start gap-3">
+        {icon}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h3 className="truncate text-sm font-medium">Workspace database</h3>
+          <p className="text-xs text-muted-foreground">Supabase</p>
+        </div>
+        {saved && <StatusBadge state={host ? 'connected' : 'inactive'} label={host ? 'Connected' : 'Local'} />}
+      </div>
+      <p className="text-sm text-muted-foreground">Where this workspace keeps its members, tabs and shared data.</p>
+      <div className="mt-auto flex items-center justify-between gap-2">
+        <span className="truncate text-xs text-muted-foreground">{env.isError ? "Couldn't read its settings" : env.isPending ? '' : host || 'A local database in Docker'}</span>
+        <Button variant="outline" size="sm" aria-label="Manage the workspace database" disabled={!saved} onClick={() => setOpen(true)}>
+          Manage
+        </Button>
+      </div>
+      <Dialog open={open} onOpenChange={next => !busy && setOpen(next)}>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-3">
+              {icon}
+              Workspace database
+            </DialogTitle>
+            <DialogDescription>
+              Connect a hosted Supabase project to this workspace. Without one, it runs a local database in Docker. Saving restarts the
+              workspace.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={event => {
+              event.preventDefault()
+              if (!busy) void apply({ url: url.trim(), publishableKey: publishableKey.trim(), secretKey: secretKey.trim() }, 'Database saved. Restarting the workspace…')
+            }}
+          >
+            <Field label="Project address">{ids => <Input {...ids} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://<ref>.supabase.co" />}</Field>
+            <Field label="Publishable key">
+              {ids => <Input {...ids} value={publishableKey} onChange={e => setPublishable(e.target.value)} placeholder={keyHint(saved?.publishable) ?? 'sb_publishable_…'} />}
+            </Field>
+            <Field label="Secret key" hint="Tamari's migrations must already be on the project (tamari migrate).">
+              {ids => <Input {...ids} type="password" autoComplete="off" value={secretKey} onChange={e => setSecret(e.target.value)} placeholder={keyHint(saved?.secret) ?? 'sb_secret_…'} />}
+            </Field>
+            <p className="text-xs text-muted-foreground">The keys are saved on this Mac, in {saved?.file ?? "the workspace's .env"}.</p>
+            <DialogFooter>
+              {saved?.url && (
+                <Button type="button" variant="outline" disabled={busy} onClick={() => void apply({ clear: true }, 'Back to the local database. Restarting the workspace…')}>
+                  Use the local database
+                </Button>
+              )}
+              <Button type="submit" disabled={busy || !url.trim()}>
+                {busy ? 'Restarting…' : 'Save and restart'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </li>
+  )
 }
 
 function ConnectDialog({ kind, onClose }: { kind: ConnectorKind | null; onClose: () => void }) {

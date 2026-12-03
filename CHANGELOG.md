@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.2.0 (2026-12-03)
+
+What an org notices: tables anyone can make without code, a widgets grid that arranges itself,
+⌘K that finds data first, and a Mac app (Tamari Desktop) that runs Tamari on a folder you pick, with
+or without a database. Two migrations, both additive: `20261202000100_ai_token_edits_data`
+(connection tokens that may change shared records) and `20261202000200_delete_space` (delete a space
+made in the app). A twin with `supabase:` set runs them with `tamari update`; a twin whose schema
+another tool owns mirrors them first.
+
+- Tables: anyone who sees a space can make a table in it, without code.
+- Widgets: the grid packs itself; move, resize, add and remove in place, with undo. A widget follows
+  the pointer and can be dragged onto another space in the sidebar.
+- ⌘K finds records and vault notes first, then tabs and actions.
+- AI tools can add and change shared records over MCP, when the token was made with that switch on.
+- Settings → Organisation: delete a space that was made in the app.
+- Tamari Desktop: pick a folder or one org of several, switch between open workspaces from the
+  sidebar or ⌘K, edit the workspace's .env from Settings, chat with a coding agent, and a Files page
+  for the workspace's files folder.
+- Local mode: with no Supabase (Desktop without Docker, or `TAMARI_LOCAL=1 bun run dev`) the shell
+  still opens. Spaces, views, widgets, tabs and files work; pages that need a database say so.
+  Local mode answers only on this machine and never on Vercel.
+- Community spaces: five ReUI components (gantt, data grid, event calendar, filters, cascader).
+
 ## v1.1.1 (2026-11-30)
 
 What an org notices: the sign-in and waiting screens show the landing page's glass, held still,

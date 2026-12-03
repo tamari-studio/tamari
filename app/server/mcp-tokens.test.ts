@@ -26,9 +26,9 @@ function memoryStore(available = true): AiTokenStore & { rows: (AiToken & { hash
       return rows
     },
     list: async () => ({ available, tokens: rows.map(({ hash: _hash, ...token }) => token) }),
-    async create(name, hash, editsSpaces) {
+    async create(name, hash, editsSpaces, editsData) {
       if (!available) return null
-      const token = { id: `t-${rows.length}`, name, createdAt: '2026-11-23T00:00:00Z', lastUsedAt: null, editsSpaces }
+      const token = { id: `t-${rows.length}`, name, createdAt: '2026-11-23T00:00:00Z', lastUsedAt: null, editsSpaces, editsData }
       rows.push({ ...token, hash })
       return token
     },
@@ -141,4 +141,18 @@ test('Supabase not answering, or no tokens table, is not a bad token', async () 
   } finally {
     console.error = error
   }
+})
+
+test('"May change data" is off unless the token was made with it, and is true or false', async () => {
+  const store = memoryStore()
+  expect((await createAiToken(store, { name: 'reads' }))?.editsData).toBe(false)
+  expect((await createAiToken(store, { name: 'writes', editsData: true }))?.editsData).toBe(true)
+  expect(store.rows.map(r => [r.editsSpaces, r.editsData])).toEqual([[false, false], [false, true]])
+  await expect(createAiToken(store, { name: 'x', editsData: 'yes' })).rejects.toThrow('editsData is true or false')
+})
+
+test('the member behind a token carries only the switches the token has', async () => {
+  expect(await auth({ owner: async () => ({ ...owner, editsData: true }) }).memberFor(newToken())).toEqual({ ...ada, editsData: true })
+  expect(await auth({ owner: async () => ({ ...owner, editsSpaces: true }) }).memberFor(newToken())).toEqual({ ...ada, editsSpaces: true })
+  expect(await auth({ owner: async () => ({ ...owner, editsSpaces: false, editsData: false }) }).memberFor(newToken())).toBe(ada)
 })

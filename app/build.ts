@@ -263,8 +263,9 @@ async function buildServer(catalog: Catalog, functions: SpaceFunctions, commit: 
       ...cronFiles.map(f => `  ${JSON.stringify(f.key)}: () => import(${JSON.stringify(f.path)}),`),
       `}`,
       ``,
-      `export function createTamariApp(root?: string) {`,
-      `  return createApp({ catalog, dataMap, modules, functions, publicModules, cronModules, commit: ${JSON.stringify(commit)}, builtAt: ${JSON.stringify(builtAt)}, root })`,
+      `// \`local\` is local mode (server/local.ts): only app/serve.ts passes it, never api/server.ts.`,
+      `export function createTamariApp(root?: string, local?: { dir: string; token: string | null; email?: string | null }) {`,
+      `  return createApp({ catalog, dataMap, modules, functions, publicModules, cronModules, commit: ${JSON.stringify(commit)}, builtAt: ${JSON.stringify(builtAt)}, root, local })`,
       `}`,
       ``,
       `// A long-running server's own cron (serve.ts --cron); on Vercel the platform calls /api/cron/*.`,
@@ -299,7 +300,7 @@ async function buildServer(catalog: Catalog, functions: SpaceFunctions, commit: 
   if (!result.success) throw new Error(`Server build failed:\n${formatLogs(result.logs)}`)
   writeFileSync(
     join(API_GENERATED, 'server-entry.d.ts'),
-    `import type { Hono } from 'hono'\nexport declare function createTamariApp(root?: string): Hono\nexport declare const createMisoApp: typeof createTamariApp\nexport declare function startTamariCrons(): { stop: () => void }\nexport declare const startMisoCrons: typeof startTamariCrons\n`
+    `import type { Hono } from 'hono'\nexport declare function createTamariApp(root?: string, local?: { dir: string; token: string | null; email?: string | null }): Hono\nexport declare const createMisoApp: typeof createTamariApp\nexport declare function startTamariCrons(): { stop: () => void }\nexport declare const startMisoCrons: typeof startTamariCrons\n`
   )
   return { files: files.length, publicFiles: publicFiles.length, cronFiles: cronFiles.length, unresolved: [...unresolved] }
 }

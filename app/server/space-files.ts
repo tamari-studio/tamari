@@ -33,7 +33,7 @@ const LOCK_STALE_MS = 10 * 60_000
 const TEXT_FILE = /\.(tsx?|jsx?|css|md|json|txt|svg)$/
 const KIT = join(spaceDirPath(join(APP_ROOT, 'template', 'spaces', 'startup')), 'ui', 'kit.tsx')
 // Top-level paths of the app itself (client/lib/router.ts) and of the gateway (selfhost/kong.yml).
-const RESERVED_SLUGS = new Set(['connectors', 'members', 'space-access', 'usage', 'proposals', 'settings', 'shared-data', 'api', 'assets', 'auth', 'rest', 'realtime'])
+const RESERVED_SLUGS = new Set(['connectors', 'members', 'space-access', 'usage', 'proposals', 'settings', 'shared-data', 'files', 'api', 'assets', 'auth', 'rest', 'realtime'])
 
 // Said to the caller as it is: what to change so it works.
 export class FileRefusal extends Error {}

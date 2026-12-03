@@ -4,14 +4,29 @@ import { IconTrash } from '@tabler/icons-react'
 import { useEffect, useState, type FormEvent, type MouseEvent } from 'react'
 import { APP_NAME } from '../../lib/brand'
 import { SYMBOLS } from '../../lib/symbols'
+import { isManualSpace } from '../../lib/access'
 import type { Space, SpaceTheme } from '../../lib/types'
 import { hasAtLeast } from '../../vendor/dto-core/tier'
 import { ConnectAi } from '../components/ConnectAi'
+import { useLocal } from '../lib/local'
 import { SamplePicker, useSamples } from '../components/SamplePicker'
 import { useConfirm } from '../components/ConfirmDialog'
 import { ICONS, spaceIcon } from '../lib/icons'
-import { useCreateSpace, useDeleteSubspace, useEditSpace, useMe, useOrgSettings, useSaveOrgName, useSaveOrgTheme, useSaveWelcome, useWorkspace } from '../lib/queries'
+import {
+  spaceDeletion,
+  useCreateSpace,
+  useDeleteSpace,
+  useDeleteSubspace,
+  useEditSpace,
+  useMe,
+  useOrgSettings,
+  useSaveOrgName,
+  useSaveOrgTheme,
+  useSaveWelcome,
+  useWorkspace
+} from '../lib/queries'
 import { navigate } from '../lib/router'
+import { deletionDialog } from '../lib/space-deletion'
 import { toast } from '../lib/toast'
 import { childrenOf, topLevel } from '../lib/subspaces'
 import { THEME_OPTIONS } from '../lib/theme'
@@ -204,7 +219,8 @@ function SymbolPicker({ space, symbol, onPick }: { space: Pick<Space, 'name' | '
   )
 }
 
-function SpaceName({ space, onDelete }: { space: Space; onDelete?: () => void }) {
+// `checking`: Delete was selected and what it would take along is being read.
+function SpaceName({ space, onDelete, checking }: { space: Space; onDelete?: () => void; checking?: boolean }) {
   const edit = useEditSpace()
   const [name, setName] = useState(space.name)
   const [symbol, setSymbol] = useState(space.symbol)
@@ -228,7 +244,16 @@ function SpaceName({ space, onDelete }: { space: Space; onDelete?: () => void })
         Save
       </Button>
       {onDelete && (
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Delete ${space.name}`} title="Delete subspace" onClick={onDelete}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Delete ${space.name}`}
+          title={space.parentId ? 'Delete subspace' : 'Delete space'}
+          disabled={checking}
+          aria-busy={checking || undefined}
+          onClick={onDelete}
+        >
           <IconTrash stroke={1.75} className="text-destructive" />
         </Button>
       )}
@@ -273,13 +298,40 @@ function AddSpace() {
 function Spaces() {
   const spaces = useWorkspace().data?.spaces ?? []
   const deleteSubspace = useDeleteSubspace()
+  const deleteSpace = useDeleteSpace()
   const [confirm, confirmDialog] = useConfirm()
+  const [checking, setChecking] = useState<string | null>(null)
+  // Asks the server what goes with the space first, so the dialog says it before anything is
+  // deleted; a space that still holds shared records gets the reason and the way out instead.
+  const askDelete = async (space: Space) => {
+    if (checking) return
+    setChecking(space.id)
+    try {
+      const dialog = deletionDialog(space.name, await spaceDeletion(space.id))
+      confirm({
+        title: dialog.title,
+        description: dialog.description,
+        action: dialog.action,
+        destructive: !dialog.blocked,
+        run: dialog.blocked
+          ? () => navigate('/shared-data')
+          : () => deleteSpace.mutate({ spaceId: space.id }, { onSuccess: () => toast(`Deleted ${space.name}`, 'success') })
+      })
+    } catch (error) {
+      toast(`Couldn't check what ${space.name} holds: ${error instanceof Error ? error.message : String(error)}`, 'error')
+    } finally {
+      setChecking(null)
+    }
+  }
   return (
-    <Section title="Spaces" description="Names and icons everyone sees in the sidebar, and new spaces. Subspaces show for owners only.">
+    <Section
+      title="Spaces"
+      description="Names and icons everyone sees in the sidebar, and new spaces. A space added here can be deleted here; a space with code is removed from its repo. Subspaces show for owners only."
+    >
       <div className="flex flex-col gap-2">
         {topLevel(spaces).map(space => (
           <div key={space.id} className="flex flex-col gap-2">
-            <SpaceName space={space} />
+            <SpaceName space={space} onDelete={isManualSpace(space) ? () => void askDelete(space) : undefined} checking={checking === space.id} />
             {childrenOf(spaces, space.id).map(sub => (
               <SpaceName
                 key={sub.id}
@@ -318,6 +370,8 @@ function SampleSpaces() {
 export function SettingsPage({ tab }: { tab: 'personal' | 'organisation' }) {
   const me = useMe()
   const isAdmin = hasAtLeast(me.data?.tier ?? null, me.data?.status ?? null, 'admin')
+  // Without a database (lib/local.ts) there is no account to rename and no space row to edit.
+  const noDatabase = useLocal().asOwner
   const tabs = [
     { id: 'personal', label: 'Personal', path: '/settings' },
     ...(isAdmin ? [{ id: 'organisation', label: 'Organisation', path: '/settings/organisation' }] : [])
@@ -352,6 +406,13 @@ export function SettingsPage({ tab }: { tab: 'personal' | 'organisation' }) {
       </header>
       {me.isPending ? (
         <Skeleton className="h-40 w-full" />
+      ) : tab === 'personal' && noDatabase ? (
+        <Section title="Your account" description="Nobody signs in here: this workspace runs on this computer without a database, and you are its owner.">
+          <p className="text-sm text-muted-foreground">
+            Your name, your picture and connecting your AI need a database, where each person has an account. The workspace's name and
+            look are under Organisation.
+          </p>
+        </Section>
       ) : tab === 'personal' ? (
         <>
           <Personal />
@@ -361,7 +422,7 @@ export function SettingsPage({ tab }: { tab: 'personal' | 'organisation' }) {
         <>
           <WorkspaceName />
           <Appearance />
-          <Spaces />
+          {!noDatabase && <Spaces />}
           <SampleSpaces />
         </>
       ) : (

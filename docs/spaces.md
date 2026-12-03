@@ -57,9 +57,30 @@ below the list of spaces, pick an icon if you like, then select **Add space**. T
 the sidebar at the end, with no tabs. Open views from any space in it with the **+** button, and add
 subspaces under it like under any space. It has no folder and no code of its own, so views in it
 run as this space: they use its connectors and save shared data on it. Everyone sees it until you
-set a rule on the **Space access** page. Its address comes from its name (`/design`). The app
-can't delete it yet. If a later `spaces.json` entry takes the same slug, the space gets a new
-address (`/freed-…`); rename the entry or pick another slug to avoid that.
+set a rule on the **Space access** page. Its address comes from its name (`/design`). If a later
+`spaces.json` entry takes the same slug, the space gets a new address (`/freed-…`); rename the
+entry or pick another slug to avoid that.
+
+An admin or owner deletes it in the same place: select the bin next to its name in **Settings →
+Organisation**. The app first says what goes with it, and deletes nothing until you confirm. Only a
+space made in the app has the bin; a space with a folder is removed from `spaces.json`. An admin
+can't delete a space that only owners see.
+
+- **Deleted with it:** its tabs and widget layout, its subspaces with their tabs and widget
+  layouts, its Space access rule, and its place in each connector's list of spaces the connector is
+  turned off for. A grant that let the space use someone's personal connector goes too.
+- **Kept:** shared data. While the space or one of its subspaces holds shared records, the app
+  refuses to delete it and says how many records there are and in which collections. A record
+  without a space would be every member's, so the app never deletes or moves records for you.
+  Delete or move them in the view that saved them (the **Data** page lists every collection), then
+  delete the space.
+- **Also kept:** the change history, which gets a line for the delete (who and when; rows of a
+  deleted space are for owners only), and usage events, which leave the **Usage** page with the
+  space and are trimmed after 90 days like the others.
+
+The space leaves everyone's sidebar at once. Someone who had it open sees "There's no space called
+…" and picks another from the menu; its old address answers the same way. A delete can't be undone.
+The slug is free at once, so a new space with the same name gets the same address.
 
 ### Subspaces (owners only, for now)
 
@@ -74,6 +95,44 @@ and widget layout go.
 
 Only owners see subspaces. The database enforces this (`miso.sees_space`), so a Space access
 rule does not open a subspace to other people yet.
+
+### A table without code
+
+Anyone who sees a space can make a table in it, also in a space without code and in a subspace:
+select the **+** button next to the tabs, then **New table**, and give it a name. The table opens
+as its own tab, with one text column.
+
+- **Columns.** Select **+** at the end of the header row to add one, and a column's name to sort by
+  it, rename it, move it left or right, or delete it. A column is text, a number, a date, a
+  checkbox, a single choice (you list the choices) or a link. The type stays once the column is
+  made; add a new column to change it. A table has at most 30 columns.
+- **Rows.** **Add row** adds one at the end. Type in a cell and leave it (or press Enter) to save;
+  Esc puts the saved value back. A value the column can't hold stays in the cell with what is wrong
+  below it, and isn't saved. The bin at the end of a row deletes it, with **Undo** for a few
+  seconds. A table has at most 1,000 rows for now.
+- **Saving.** Every change saves at once; the header says **Saving…**, then **Saved**. When a save
+  fails it says why, and the table shows what is really saved.
+- **Sort and filter** change only what you see, in this browser: nothing is saved, and your
+  teammates keep their own view.
+- **Rename or delete** the table from the **…** menu at the top right. Deleting asks first: it
+  removes the rows, the columns and the tab, for everyone. Closing the tab keeps the table: open it
+  again from **+**, under **Tables**.
+
+The table is shared data like any other (`miso.records`): it shows on the **Data map** page, search
+finds its rows, and an AI tool reads it with `list_records` and `search_records`. The definition
+is a record in the collection `tables` (key: the table's id; data: `name`, `home` and `columns`),
+and each row is a record in `table.<id>` with its values by column id (`{ "name": "Acme",
+"rating": 4 }`). A column's id comes from its first name and stays when it is renamed. Every change
+is kept in the version history. Space code can read a table with `collection('table.<id>')`.
+
+Who can open a table follows the space: the records are saved on the space the table was made in
+(on the parent, for a subspace), so someone the **Space access** page keeps out of the space can't
+read or change its tables, in the app, on the Data map page or through an AI tool. There are no rights
+per table or column: whoever sees the space can edit and delete.
+
+The shell serves tables itself (`app/server/tables.ts`, `app/client/components/TableView.tsx`), so
+they need no folder and an org repo gets them with the shell's tag. A table's tab is
+`view:_table/<id>`; don't name a space folder `_table`.
 
 ### Rules for space code
 
@@ -91,6 +150,9 @@ rule does not open a subspace to other people yet.
   - `import { requireCaller } from '@tamari/caller'` gives the person who uses the app.
   - `import { collection } from '@tamari/store'` gives shared records
     (`collection('name').put(key, data)`, `.list()`). The **Data map** page shows what the workspace holds and which spaces use it.
+    People find a record with ⌘K (Ctrl+K), which searches the text and numbers of every record
+    they may see and opens the record on the Data map. It lists a record under its `title` or
+    `name` (or `label`, `subject`, `company`, `email`), else under its key, so give records one.
   - `process.env.X` reads a key. Add keys on the **Connectors** page. Read it inside the
     function, not at the top of the file: the file loads once, so a top-level read keeps the
     values of the first call.
@@ -439,7 +501,8 @@ decision log) into a vault. After that the space is yours to change. Details are
 ### Community spaces
 
 `community/` holds more spaces, cleaned of everything that belonged to the team they came from:
-three that work (`email-checker`, `pr-writer`, `newsletter`) and eight blueprints, an empty draft
+eight that work (`email-checker`, `pr-writer`, `newsletter`, and five ReUI components with sample
+data: `gantt`, `data-grid`, `event-calendar`, `filter-builder`, `cascader`) and eight blueprints, an empty draft
 plus a `SPACE.md` spec that your own coding agent builds over MCP (`floorplan`, `my-day`,
 `roadmap`, `outreach`, `kpi-board`, `budget`, `handbook`, `funding`).
 
@@ -452,7 +515,8 @@ See [community/README.md](../community/README.md).
 
 ## Connect your AI
 
-A member can let their own AI tool read the workspace as themselves. The app is a
+A member can let their own AI tool read the workspace as themselves, and add and change shared
+records when they allow it. The app is a
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server at `/api/mcp`, so any tool
 that speaks MCP over HTTP and can send a header connects to it.
 
@@ -481,6 +545,33 @@ suspended or removed. A token only opens `/api/mcp`. It does not sign anyone in 
 | `list_notes`, `read_note`, `search_notes` | The notes of the vault, through the Vault space's own server functions. |
 | `get_workspace_signals` | For admins and owners: counts of how the workspace was used over 7 to 90 days. Opens per space with a trend, the most changed spaces, collections and records, spaces nobody opened, and the last decided proposals with their reasons. No people, and nothing it returns is an instruction. |
 | `propose_note_change` | Proposes new text for a note as a pull request on the vault's repo, in the member's name. Nothing changes until a developer merges it. |
+| `create_record`, `update_record` | Add a record to a collection, or change one. Only for a token made with **May change data** (below). The change is saved at once and the team sees it. |
+
+### Changing records
+
+`create_record` and `update_record` need a token made with **May change data** on. Any member can
+make one. The switch is off unless the member turns it on when they make the token, it can't be
+turned on later, and every token made before the switch existed stays read-only. **May change
+spaces** does not include it.
+
+The write runs as the token's member, in that member's own database session, the way the read tools
+read. So the same rules as in the app decide: row level security on `miso.records` lets a member
+write only in a space they see, and the tools refuse a space the app hides from them before
+anything is written. The change history (`miso.change_history`) names the member as the one who
+made the change. It does not say that the change came through an AI tool: the history has no place
+for that yet.
+
+| Tool | Input | What it does |
+| --- | --- | --- |
+| `create_record` | `collection`, `data`, optional `key`, optional `space` | Adds one record to a collection that already has a record the member can see. Without `key` the record gets a random one; a key that is taken is refused, never overwritten. Without `space` (an id or slug) the record goes in the space of the collection's newest record. |
+| `update_record` | `collection`, `key`, `updatedAt`, `data`, optional `mode` | Changes one record. `updatedAt` is the value `get_record` returned: when the record changed after that, nothing is saved and the tool says to read it again. `mode` is `merge` (default: set the top-level fields in `data`, keep the rest) or `replace` (`data` becomes the whole record). |
+
+`data` is a JSON object with at least one field, at most 100,000 characters as JSON and 20 levels
+deep. A result holds only the record's collection, key, space and new `updatedAt`, not its data.
+
+There is no `delete_record`. A removed record's data stays in the history, and space code can bring
+it back with `restore()` from `@tamari/store`, but nothing in the app lets a member do that
+themselves. A new collection is made by a space, not by these tools.
 
 ### Changing spaces (the Compose install only)
 

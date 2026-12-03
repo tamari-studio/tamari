@@ -105,6 +105,16 @@ export type Space = {
 // name at the top of the sidebar (null: the product name).
 export type OrgSettings = { theme: SpaceTheme; name: string | null }
 
+// What deleting a space made in the app takes along (its own and its subspaces' tabs and widgets),
+// and the shared records that block the delete, by collection (GET /api/spaces/:id/deletion).
+export type SpaceDeletion = {
+  subspaces: number
+  tabs: number
+  widgets: number
+  records: number
+  collections: { name: string; records: number }[]
+}
+
 // 'widgets' or 'view:<folder>/<name>'.
 export type TabRef = 'widgets' | `view:${string}`
 
@@ -116,10 +126,10 @@ export type Tab = {
   params: Record<string, unknown> | null
 }
 
-// x/y: top-left cell in the widget grid's frame (0-based); w/h: size in cells,
-// 2×2 when missing. `grid` is the frame width the numbers refer to (14); a
-// placement without it was saved on the older 7-wide grid. No x/y means
-// "first free spot". See app/client/lib/widget-grid.ts.
+// A widget on a space's grid: the list order is the order on screen, w/h the size in cells (2×2
+// when missing). `grid` is the cell scale the numbers refer to (14); a placement without it was
+// saved on the older grid with cells twice the size. x/y are fixed spots from before the grid
+// arranged itself, read only for the order. See app/client/lib/widget-grid.ts.
 export type WidgetPlacement = { ref: string; x?: number; y?: number; w?: number; h?: number; grid?: number }
 
 export type SpaceLayout = {
@@ -292,6 +302,19 @@ export type ClientConfig = {
   builtAt: string
   // The install's name (APP_NAME, lib/brand.ts). Absent from a build older than this field.
   appName?: string
+  // Only from a server in local mode (server/local.ts): it runs without a database, or one is on its
+  // way. The two Supabase fields are empty until `local.database` is 'ready'.
+  local?: LocalStatus
+}
+
+// A local-mode server's database: none, being started or reached in the background, connected, or
+// failed (`message` says why). `step` is what the launcher is doing now. `home` is where the
+// workspace's data lives (server/local-state.ts).
+export type LocalStatus = {
+  database: 'none' | 'starting' | 'ready' | 'failed'
+  step: string | null
+  message: string | null
+  home: 'local' | 'database'
 }
 
 // Feedback from the rail's Feedback button (miso.feedback, migration 0065 in the

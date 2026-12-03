@@ -1,7 +1,8 @@
 // Settings → Personal → Connect your AI: the address a member pastes into their own AI tool, their
 // connection tokens (made here, shown once, deleted here), and the steps per tool. The server side
-// is app/server/mcp.ts; a token lets the tool read as this member. The one thing it can make is a
-// proposal to change a vault note, which a person reviews. "Copy setup prompt" makes a token and a
+// is app/server/mcp.ts; a token lets the tool read as this member. It can make a proposal to change
+// a vault note, which a person reviews, and a token made with "May change data" also adds and
+// changes shared records as this member. "Copy setup prompt" makes a token and a
 // prompt to paste into a coding agent in one click; the banner (ConnectAgentBanner) leads here.
 import { IconCopy, IconTerminal2, IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -18,8 +19,11 @@ import { Switch } from '../ui/switch'
 import { cn } from '../ui/utils'
 import { useConfirm } from './ConfirmDialog'
 
-type AiToken = { id: string; name: string; createdAt: string; lastUsedAt: string | null; editsSpaces: boolean }
-type AiTokenList = { available: boolean; editsAvailable?: boolean; tokens: AiToken[] }
+type AiToken = { id: string; name: string; createdAt: string; lastUsedAt: string | null; editsSpaces: boolean; editsData: boolean }
+type AiTokenList = { available: boolean; editsAvailable?: boolean; dataAvailable?: boolean; tokens: AiToken[] }
+
+// What a token may change, for its row and for the note under a new token.
+const changes = (token: { editsSpaces: boolean; editsData: boolean }) => [token.editsSpaces ? 'spaces' : '', token.editsData ? 'data' : ''].filter(Boolean).join(' and ')
 
 const KEY = ['ai-tokens'] as const
 const connected = (list?: AiTokenList) => !list?.available || list.tokens.some(t => t.lastUsedAt)
@@ -162,20 +166,25 @@ export function ConnectAi() {
   const canEdit = tier != null
   const admin = tier === 'admin' || tier === 'owner'
   const [edits, setEdits] = useState(false)
+  // "May change data": every member, off unless switched on. The tool then writes shared records as
+  // them, where they could in the app (server/mcp-record-tools.ts).
+  const [data, setData] = useState(false)
   // The token just made: shown until the person leaves the page, and never again.
-  const [made, setMade] = useState<{ name: string; token: string; editsSpaces: boolean } | null>(null)
+  const [made, setMade] = useState<{ name: string; token: string; editsSpaces: boolean; editsData: boolean } | null>(null)
   const [confirm, confirmDialog] = useConfirm()
   const create = useMutation({
-    mutationFn: (tokenName: string) => api<AiToken & { token: string }>('/api/ai-tokens', { method: 'POST', body: { name: tokenName, editsSpaces: canEdit && edits } }),
+    mutationFn: (tokenName: string) => api<AiToken & { token: string }>('/api/ai-tokens', { method: 'POST', body: { name: tokenName, editsSpaces: canEdit && edits, editsData: canEdit && data } }),
     onSuccess: token => {
-      setMade({ name: token.name, token: token.token, editsSpaces: token.editsSpaces })
+      setMade({ name: token.name, token: token.token, editsSpaces: token.editsSpaces, editsData: token.editsData })
       setName('')
       setEdits(false)
+      setData(false)
       void qc.invalidateQueries({ queryKey: KEY })
     },
     onError: error => toast(error.message, 'error')
   })
   // One click: a token that may change spaces (every member may make one), then the prompt dialog.
+  // It may not change data: that switch is only ever turned on by hand.
   const makeSetup = useMutation({
     mutationFn: () =>
       api<AiToken & { token: string }>('/api/ai-tokens', {
@@ -209,8 +218,9 @@ export function ConnectAi() {
       <div className="flex flex-col gap-1">
         <h2 className="text-sm font-medium">Connect your AI</h2>
         <p className="text-sm text-muted-foreground">
-          Let your own AI tool read this workspace as you: the spaces you see, shared records and vault notes. It sees what you see and
-          changes nothing. It can propose a change to a vault note in your name, as a pull request that developers review on GitHub.
+          Let your own AI tool read this workspace as you: the spaces you see, shared records and vault notes. It sees what you see. It
+          can propose a change to a vault note in your name, as a pull request that developers review on GitHub. It changes nothing else
+          unless you make its token with a switch below on.
         </p>
       </div>
 
@@ -253,7 +263,7 @@ export function ConnectAi() {
                 <div className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-center">
                   <span className="min-w-0 truncate font-medium sm:flex-1">{token.name}</span>
                   <span className="text-xs text-muted-foreground sm:shrink-0">
-                    {token.editsSpaces ? 'May change spaces · ' : ''}Made {day(token.createdAt)} · {token.lastUsedAt ? `last used ${day(token.lastUsedAt)}` : 'never used'}
+                    {changes(token) ? `May change ${changes(token)} · ` : ''}Made {day(token.createdAt)} · {token.lastUsedAt ? `last used ${day(token.lastUsedAt)}` : 'never used'}
                   </span>
                 </div>
                 <Button
@@ -299,12 +309,24 @@ export function ConnectAi() {
                 </span>
               </label>
             )}
+            {canEdit && list.data.dataAvailable !== false && (
+              <label className="flex items-start gap-3 text-sm">
+                <Switch checked={data} onCheckedChange={setData} className="mt-0.5" />
+                <span className="flex flex-col gap-0.5">
+                  <span>May change data</span>
+                  <span className="text-xs text-muted-foreground">
+                    The tool can add and change shared records in the spaces you see. Each change is saved in your name and the team sees it at
+                    once. Set when the token is made.
+                  </span>
+                </span>
+              </label>
+            )}
             {made && (
               <div className="flex flex-col gap-1.5 rounded-md border border-primary/40 bg-primary/5 p-3">
                 <p className="text-sm font-medium">Copy the token for {made.name} now. You won't see it again.</p>
                 <Copyable text={made.token} what="Token" label="Your new token" />
                 <p className="text-xs text-muted-foreground">
-                  Treat it like a password: anyone who has it can read what you can read here{made.editsSpaces ? ', and change spaces' : ''}.
+                  Treat it like a password: anyone who has it can read what you can read here{changes(made) ? `, and change ${changes(made)}` : ''}.
                 </p>
               </div>
             )}

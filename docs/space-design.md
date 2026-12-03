@@ -75,10 +75,11 @@ A widget is for a glance or one quick action. Deeper work goes in a view.
   `rounded-xl bg-background shadow-sm overflow-hidden`. The widget's root is `h-full w-full`
   (or `size-full`) with no outer `rounded-*`, `shadow-*` or `border`. It may set its own
   background (`bg-card`, a texture) if it paints the whole tile.
-- **People resize widgets freely.** The grid has 14 fine columns (a viewer can narrow it to 10, 6
-  or 4), cells of at least 56 px (88 px on a phone) with 8 px gaps, and a widget is at least 2×2
-  cells, so the smallest one is roughly 120 px square. A new widget starts at 2×2 wherever there is
-  room. `colSpan` and `rowSpan` in `config` don't promise a size.
+- **People resize widgets freely.** The grid has as many columns as the screen has room for (4 on
+  a phone, about 14 on a laptop), square cells of 80 to 100 px with 8 px gaps, and a widget is 2×2
+  to 14×14 cells, so the smallest one is roughly 170 px square. A new widget starts at 2×2. The
+  grid arranges the widgets itself: people choose the order and each size, not a position, and a
+  widget wider than a narrow screen is shown at the screen's width. `colSpan` and `rowSpan` in `config` don't promise a size.
 - **A widget never scrolls and nothing in it is cut off.** No `overflow-auto` or
   `overflow-y-auto` in a widget. When the content doesn't fit, show less or show it differently:
   fewer rows (with a "+N more" line when it helps), secondary text dropped in small boxes, a row of

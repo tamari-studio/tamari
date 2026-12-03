@@ -5,11 +5,13 @@ import {
   IconChevronRight,
   IconCompass,
   IconDatabase,
+  IconFolder,
   IconGitPullRequest,
   IconLayoutGrid,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
   IconLogout,
+  IconMessageChatbot,
   IconMessageReport,
   IconPlug,
   IconPlus,
@@ -24,7 +26,7 @@ import { DRAG_TYPE, markTabRemoved, readDragItem } from '../lib/drag'
 import { startTour } from '../lib/onboarding'
 import { navigate, useRoute } from '../lib/router'
 import { hasAtLeast } from '../../vendor/dto-core/tier'
-import { useMe, useMoveTab, useMoveWidget, useOrgSettings, useProposals, useWaitingCount } from '../lib/queries'
+import { useMe, useMoveTab, useOrgSettings, useProposals, useWaitingCount } from '../lib/queries'
 import { toast } from '../lib/toast'
 import { getSupabase } from '../runtime/session'
 import { Button } from '../ui/button'
@@ -39,12 +41,16 @@ import {
 } from '../ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { cn } from '../ui/utils'
+import { toggleAgentChat, useDesktop } from './AgentChat'
+import { useLocal } from '../lib/local'
 import { FeedbackDialog } from './FeedbackDialog'
 import { NewSubspaceDialog } from './NewSubspaceDialog'
 import { SamplesDialog, useBrowseTemplates } from './SamplePicker'
 import { childrenOf, inSidebarOrder, topLevel } from '../lib/subspaces'
 import { getStored } from '../../lib/legacy'
 import { Logo } from './Logo'
+import { WorkspaceSwitcher } from './WorkspaceSwitcher'
+import { APP_NAME } from '../../lib/brand'
 
 export function SpaceIcon({ space }: { space: Space }) {
   const Icon = spaceIcon(space)
@@ -142,14 +148,18 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
   const route = useRoute()
   const me = useMe()
   const orgName = useOrgSettings().data?.name
+  const desktopInfo = useDesktop()
+  const desktop = desktopInfo.isSuccess
+  const hasFiles = desktopInfo.data?.files === true
   // People & access is for active admins and owners, the rule /api/members enforces.
   const canManageMembers = hasAtLeast(me.data?.tier ?? null, me.data?.status ?? null, 'admin')
-  const waiting = useWaitingCount(canManageMembers)
+  // Without a database (lib/local.ts) nobody waits to be let in, sends feedback or signs out.
+  const noDatabase = useLocal().asOwner
+  const waiting = useWaitingCount(canManageMembers && !noDatabase)
   const proposals = useProposalsNav(canManageMembers)
   // Owners make subspaces and get every one from the API; anyone else gets only their own draft copies (proposals).
   const isOwner = hasAtLeast(me.data?.tier ?? null, me.data?.status ?? null, 'owner')
   const moveTab = useMoveTab()
-  const moveWidget = useMoveWidget()
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(initiallyCollapsed)
@@ -203,7 +213,10 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // A dragged tab arrives by HTML drag and drop. A dragged widget follows the pointer instead
+  // (WidgetsGrid.tsx): it finds the space by `data-widget-drop` and marks it `data-widget-over`.
   const dropZone = (space: Space) => ({
+    'data-widget-drop': space.id,
     onDragOver: (event: DragEvent) => {
       if (!event.dataTransfer.types.includes(DRAG_TYPE)) return
       event.preventDefault()
@@ -218,11 +231,8 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
     setDropTarget(null)
     const item = readDragItem(event)
     if (!item || item.fromSpaceId === space.id) return
-    if (item.type === 'tab') {
-      markTabRemoved(item.fromSpaceId, item.ref)
-      moveTab.mutate({ tabId: item.tabId, spaceId: space.id })
-    }
-    else moveWidget.mutate({ fromSpaceId: item.fromSpaceId, toSpaceId: space.id, ref: item.ref })
+    markTabRemoved(item.fromSpaceId, item.ref)
+    moveTab.mutate({ tabId: item.tabId, spaceId: space.id })
     toast(`Moved to ${space.name}`, 'success')
   }
 
@@ -237,7 +247,12 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
       {/* The toggle is pinned top right, so collapsing slides it left until it sits over the icons. */}
       <div className="relative flex h-7 items-center">
         {/* pr-10 keeps a long workspace name clear of the toggle (w-9) pinned over its right end. */}
-        <Logo name={orgName ?? undefined} className={cn('pr-10 pl-2 text-base font-medium tracking-tight', fade(collapsed))} />
+        {desktop ? (
+          // The rail has no room for it: ⌥⇧1–8 and ⌘K still switch there.
+          <WorkspaceSwitcher name={orgName ?? APP_NAME} className={cn('mr-10 ml-1', fade(collapsed), collapsed && 'pointer-events-none')} />
+        ) : (
+          <Logo name={orgName ?? undefined} className={cn('pr-10 pl-2 text-base font-medium tracking-tight', fade(collapsed))} />
+        )}
         <Hint label="Expand sidebar (⌘S)" show={collapsed}>
           <button
             type="button"
@@ -264,7 +279,7 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
             <div key={space.id} className="flex flex-col gap-0.5">
               <div
                 {...dropZone(space)}
-                className={cn('group/space relative rounded-lg', dropTarget === space.id && 'ring-2 ring-ring')}
+                className={cn('group/space relative rounded-lg data-widget-over:ring-2 data-widget-over:ring-ring', dropTarget === space.id && 'ring-2 ring-ring')}
               >
                 <NavRow
                   // Folded or on the rail, the parent stands in for the subspace that is open.
@@ -295,7 +310,7 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
               {open && (
                 <div role="group" aria-label={`${space.name} subspaces`} className="ml-4 flex flex-col gap-0.5 border-l pl-1.5">
                   {subspaces.map(sub => (
-                    <div key={sub.id} {...dropZone(sub)} className={cn('rounded-lg', dropTarget === sub.id && 'ring-2 ring-ring')}>
+                    <div key={sub.id} {...dropZone(sub)} className={cn('rounded-lg data-widget-over:ring-2 data-widget-over:ring-ring', dropTarget === sub.id && 'ring-2 ring-ring')}>
                       <NavRow
                         active={activeSlug === sub.slug}
                         onClick={() => navigate(`/${sub.slug}`)}
@@ -328,6 +343,12 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
           {templates && (
             <NavRow active={templatesOpen} onClick={() => setTemplatesOpen(true)} icon={<IconLayoutGrid size={16} stroke={1.75} className="mx-0.5" />} label="Browse templates" collapsed={collapsed} />
           )}
+          {desktop && (
+            <NavRow active={false} onClick={toggleAgentChat} icon={<IconMessageChatbot size={16} stroke={1.75} className="mx-0.5" />} label="Chat with the agent" collapsed={collapsed} />
+          )}
+          {hasFiles && (
+            <NavRow active={route.page === 'files'} onClick={() => navigate('/files')} icon={<IconFolder size={16} stroke={1.75} className="mx-0.5" />} label="Files" collapsed={collapsed} />
+          )}
           <NavRow active={route.page === 'connectors'} onClick={() => navigate('/connectors')} icon={<IconPlug size={16} stroke={1.75} className="mx-0.5" />} label="Connectors" collapsed={collapsed} tour="connectors" />
           {canManageMembers && (
             <>
@@ -341,7 +362,9 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
         </nav>
         <div className="mx-2 my-1.5 border-t" />
         <NavRow active={false} onClick={startTour} icon={<IconCompass size={16} stroke={1.75} className="mx-0.5" />} label="Take the tour" collapsed={collapsed} tour="tour" />
-        <NavRow active={feedbackOpen} onClick={() => setFeedbackOpen(true)} icon={<IconMessageReport size={16} stroke={1.75} className="mx-0.5" />} label="Feedback" collapsed={collapsed} tour="feedback" />
+        {!noDatabase && (
+          <NavRow active={feedbackOpen} onClick={() => setFeedbackOpen(true)} icon={<IconMessageReport size={16} stroke={1.75} className="mx-0.5" />} label="Feedback" collapsed={collapsed} tour="feedback" />
+        )}
         <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
         <NewSubspaceDialog parent={newSubspaceOf} onOpenChange={open => !open && setNewSubspaceOf(null)} />
         <SamplesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />
@@ -381,7 +404,7 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
             </DropdownMenuContent>
           </DropdownMenu>
           {/* Collapsed, the rail is too narrow for it: expand to sign out. */}
-          <button
+          {!noDatabase && <button
             type="button"
             aria-label="Sign out"
             title="Sign out"
@@ -390,7 +413,7 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
             onClick={() => void getSupabase().auth.signOut()}
           >
             <IconLogout size={16} stroke={1.75} />
-          </button>
+          </button>}
         </div>
       </div>
     </aside>
@@ -408,7 +431,9 @@ function useProposalsNav(decider: boolean): { shown: boolean; waiting: number } 
 export function MobileNav({ label, spaces }: { label: string; spaces: Space[] }) {
   const me = useMe()
   const canManageMembers = hasAtLeast(me.data?.tier ?? null, me.data?.status ?? null, 'admin')
-  const waiting = useWaitingCount(canManageMembers)
+  const noDatabase = useLocal().asOwner
+  const desktop = useDesktop().isSuccess
+  const waiting = useWaitingCount(canManageMembers && !noDatabase)
   const proposals = useProposalsNav(canManageMembers)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const templates = useBrowseTemplates(canManageMembers)
@@ -430,6 +455,7 @@ export function MobileNav({ label, spaces }: { label: string; spaces: Space[] })
           ))}
           <DropdownMenuSeparator />
           {templates && <DropdownMenuItem onClick={() => setTemplatesOpen(true)}>Browse templates</DropdownMenuItem>}
+          {desktop && <DropdownMenuItem onClick={toggleAgentChat}>Chat with the agent</DropdownMenuItem>}
           <DropdownMenuItem onClick={() => navigate('/connectors')}>Connectors</DropdownMenuItem>
           <DropdownMenuItem onClick={() => navigate('/shared-data')}>Data map</DropdownMenuItem>
           {canManageMembers && (
@@ -442,9 +468,13 @@ export function MobileNav({ label, spaces }: { label: string; spaces: Space[] })
           <DropdownMenuItem onClick={() => navigate('/settings')}>Settings</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={startTour}>Take the tour</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setFeedbackOpen(true)}>Feedback</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => void getSupabase().auth.signOut()}>Sign out</DropdownMenuItem>
+          {!noDatabase && (
+            <>
+              <DropdownMenuItem onClick={() => setFeedbackOpen(true)}>Feedback</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => void getSupabase().auth.signOut()}>Sign out</DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

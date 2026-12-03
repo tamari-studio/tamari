@@ -1,0 +1,8 @@
+{
+  "name": "data-grid",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@tanstack/react-table": "^9.3.1"
+  }
+}

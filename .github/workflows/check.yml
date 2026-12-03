@@ -110,6 +110,13 @@ jobs:
           bad=$(echo "$out" | grep -v '^$' | grep -v '^ok ' || true)
           [ -z "$bad" ] || { echo "::error::not every check passed: $bad"; exit 1; }
           echo "$out" | grep -q '^ok '
+      - name: supabase/checks/delete-space.sql (every line ok)
+        run: |
+          out=$(psql "$DB" -v ON_ERROR_STOP=1 -qtA -f supabase/checks/delete-space.sql)
+          echo "$out"
+          bad=$(echo "$out" | grep -v '^$' | grep -v '^ok ' || true)
+          [ -z "$bad" ] || { echo "::error::not every check passed: $bad"; exit 1; }
+          echo "$out" | grep -q '^ok '
       - name: supabase/checks/setup-repair.sql (every line ok)
         run: |
           out=$(psql "$DB" -v ON_ERROR_STOP=1 -qtA -f supabase/checks/setup-repair.sql)

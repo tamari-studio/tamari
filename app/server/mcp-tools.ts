@@ -6,7 +6,8 @@
 //   • It reads, and none of these reads sync or repair anything. The one exception here is
 //     propose_note_change (`writes: true`): it makes a proposal that a person reviews in the Vault
 //     space, and changes no note. The tools that change spaces are in server/mcp-space-tools.ts,
-//     only in the Compose install, and only for a token made to change spaces.
+//     only in the Compose install, and only for a token made to change spaces. The tools that add
+//     and change shared records are in server/mcp-record-tools.ts, only for a token made to change data.
 //   • Its result is bounded: a capped list, a capped text, and `bounded()` as the last stop.
 //   • It never returns a connector value, a secret, or more about other people than the app shows
 //     this member.
@@ -23,6 +24,7 @@ import type { AuthedUser } from './auth'
 import { readCallerShows } from './borrow'
 import { supabaseHistoryStore, type HistoryRow } from './history'
 import { ForbiddenError } from './members'
+import type { RecordWrites } from './mcp-record-tools'
 import type { Db } from './supabase'
 import { supabaseUsageStore, visibleUsage } from './usage'
 
@@ -45,7 +47,9 @@ export type ToolData = {
   records(collection: string, hiddenSpaceIds: string[], limit: number): Promise<SharedRecord[]>
   record(collection: string, key: string): Promise<SharedRecord | null>
   // Records whose values hold the words of `query` (full-text, miso.records.search), newest first.
-  searchRecords(query: string, hiddenSpaceIds: string[], limit: number): Promise<SharedRecord[]>
+  // `syntax`: how `query` is read. 'websearch' (the default) is what a person types; 'tsquery' is
+  // a Postgres tsquery the caller built itself (server/search.ts, for words still being typed).
+  searchRecords(query: string, hiddenSpaceIds: string[], limit: number, syntax?: 'websearch' | 'tsquery'): Promise<SharedRecord[]>
   // The rest is for get_workspace_signals. Usage totals (miso.usage_report: admins and owners).
   usage(days: number): Promise<UsageReport>
   // Change history, newest first, below the id `before`.
@@ -70,6 +74,10 @@ export type ToolContext = {
   rules?(): Promise<SpaceAccessRule[]>
   // The connection token may change spaces (server/mcp-space-tools.ts). Unset: it may not.
   editsSpaces?: boolean
+  // The connection token may add and change shared records (server/mcp-record-tools.ts). Unset: it may not.
+  editsData?: boolean
+  // Writes to miso.records in this member's own session. Unset: this server has none.
+  recordWrites?(): RecordWrites
   // The member's tier read now, past the sign-in cache: the changing tools check it on every call.
   currentTier?(): Promise<string | null>
   // The app's own API, as this member, for the tab and layout writes: the same checks as a click.
@@ -406,8 +414,10 @@ export type Tool<Shape extends z.ZodRawShape = z.ZodRawShape> = {
   title: string
   description: string
   input: Shape
-  // Only for a tool that makes something a person then reviews. Everything else reads.
+  // For a tool that makes or changes something. Everything else reads.
   writes?: true
+  // With `writes`: the tool can replace what was there (update_record), not only add.
+  destructive?: true
   run(ctx: ToolContext, args: z.infer<z.ZodObject<Shape>>): Promise<unknown>
 }
 export const tool = <Shape extends z.ZodRawShape>(t: Tool<Shape>): Tool => t as unknown as Tool
@@ -667,8 +677,8 @@ export function supabaseToolData(client: Db): ToolData {
       if (error) fail('reading a record', error.message)
       return data ? toRecord(data) : null
     },
-    async searchRecords(text, hiddenSpaceIds, limit) {
-      let query = client.from('records').select(columns).textSearch('search', text, { type: 'websearch', config: 'simple' })
+    async searchRecords(text, hiddenSpaceIds, limit, syntax = 'websearch') {
+      let query = client.from('records').select(columns).textSearch('search', text, { type: syntax === 'tsquery' ? undefined : 'websearch', config: 'simple' })
       if (hiddenSpaceIds.length) query = query.or(`space_id.is.null,space_id.not.in.(${hiddenSpaceIds.map(id => JSON.stringify(id)).join(',')})`)
       const { data, error } = await query.order('updated_at', { ascending: false }).limit(limit)
       if (error) fail('searching records', error.message)

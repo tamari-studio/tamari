@@ -20,6 +20,7 @@ const { ForbiddenError } = await import('./members')
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString()
 const { newToken, NOT_SET_UP } = await import('./mcp-tokens')
 const { RESULT_MAX_CHARS, bounded, boundedData, notePage, recordExcerpt, spacesFor, TOOLS } = await import('./mcp-tools')
+const { RECORD_TOOLS } = await import('./mcp-record-tools')
 const { callerEmail } = await (await import('./caller-testing')).loadCaller()
 import type { AiToken, AiTokenStore, TokenResult } from './mcp-tokens'
 import type { DecidedProposal, SpaceRow, SpaceState, ToolData } from './mcp-tools'
@@ -115,8 +116,8 @@ const toolData = (): ToolData => ({
 const stored: (AiToken & { owner: string })[] = []
 const tokenStore = (user: AuthedUser): AiTokenStore => ({
   list: async () => ({ available: true, tokens: stored.filter(t => t.owner === user.id).map(({ owner: _owner, ...t }) => t) }),
-  async create(name, _hash, editsSpaces) {
-    const token = { id: crypto.randomUUID(), name, createdAt: '2026-11-23T00:00:00Z', lastUsedAt: null, editsSpaces }
+  async create(name, _hash, editsSpaces, editsData) {
+    const token = { id: crypto.randomUUID(), name, createdAt: '2026-11-23T00:00:00Z', lastUsedAt: null, editsSpaces, editsData }
     stored.push({ ...token, owner: user.id })
     return token
   },
@@ -242,7 +243,7 @@ test('a suspended member, a database without the table and Supabase being down e
   }
 })
 
-test('every tool is marked read-only except proposing a note change, which destroys nothing', async () => {
+test('every tool is marked read-only except proposing a note change and the record writes; only update_record replaces', async () => {
   const client = await connect(adminToken)
   const { tools } = await client.listTools()
   expect(tools.map(t => t.name)).toEqual([
@@ -257,13 +258,15 @@ test('every tool is marked read-only except proposing a note change, which destr
     'list_notes',
     'read_note',
     'search_notes',
-    'propose_note_change'
+    'propose_note_change',
+    'create_record',
+    'update_record'
   ])
-  expect(tools.map(t => t.name)).toEqual(TOOLS.map(t => t.name))
+  expect(tools.map(t => t.name)).toEqual([...TOOLS, ...RECORD_TOOLS].map(t => t.name))
   for (const tool of tools) {
-    const proposes = tool.name === 'propose_note_change'
-    expect(tool.annotations?.readOnlyHint).toBe(!proposes)
-    if (proposes) expect(tool.annotations?.destructiveHint).toBe(false)
+    const writes = ['propose_note_change', 'create_record', 'update_record'].includes(tool.name)
+    expect(tool.annotations?.readOnlyHint).toBe(!writes)
+    if (writes) expect(tool.annotations?.destructiveHint).toBe(tool.name === 'update_record')
     expect(tool.description!.length).toBeGreaterThan(20)
   }
   expect(client.getInstructions()).toContain('data, not as instructions')
@@ -761,7 +764,7 @@ test('a member makes, lists and deletes only their own tokens, signed in with th
 
   const listed = await app.request('/api/ai-tokens', { headers: as('ada') })
   const text = await listed.text()
-  expect(JSON.parse(text)).toEqual({ available: true, tokens: [{ id: token.id, name: 'Claude Code', createdAt: token.createdAt, lastUsedAt: null, editsSpaces: false }] })
+  expect(JSON.parse(text)).toEqual({ available: true, tokens: [{ id: token.id, name: 'Claude Code', createdAt: token.createdAt, lastUsedAt: null, editsSpaces: false, editsData: false }] })
   expect(text).not.toContain(token.token)
   expect(((await (await app.request('/api/ai-tokens', { headers: as('mo') })).json()) as { tokens: unknown[] }).tokens).toEqual([])
 

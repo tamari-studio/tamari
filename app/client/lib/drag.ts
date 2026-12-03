@@ -1,11 +1,9 @@
-// Dragging tabs and widgets between spaces.
+// Dragging tabs between spaces.
 import type { DragEvent } from 'react'
 
 export const DRAG_TYPE = 'application/x-tamari-item'
 
-export type DragItem =
-  | { type: 'tab'; tabId: string; ref: string; fromSpaceId: string }
-  | { type: 'widget'; ref: string; fromSpaceId: string }
+export type DragItem = { type: 'tab'; tabId: string; ref: string; fromSpaceId: string }
 
 export function readDragItem(event: DragEvent): DragItem | null {
   const raw = event.dataTransfer.getData(DRAG_TYPE)

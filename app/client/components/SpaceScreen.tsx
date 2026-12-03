@@ -9,9 +9,12 @@ import {
   IconHelp,
   IconLayoutGrid,
   IconPlus,
+  IconTable,
+  IconTablePlus,
   IconX
 } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { isTableRef, tableIdOfRef, tableRef, tableTabTitle } from '../../lib/tables'
 import type { CatalogApplet, Space, Tab, Workspace } from '../../lib/types'
 import { DRAG_TYPE, markTabRemoved, readDragItem, wasTabRemoved } from '../lib/drag'
 import { viewIcon } from '../lib/icons'
@@ -21,6 +24,7 @@ import { keepQuery, navigate, tabPath } from '../lib/router'
 import { spaceTourSteps, startSpaceTour, tabAnchor } from '../lib/onboarding'
 import { visit } from '../lib/visited'
 import { homeFolder, inSidebarOrder, spaceLabel } from '../lib/subspaces'
+import { useCreateTable, useOpenTableTab, useSpaceTables } from '../lib/table-queries'
 import { toast } from '../lib/toast'
 import { Button } from '../ui/button'
 import {
@@ -39,6 +43,8 @@ import { cn } from '../ui/utils'
 import { Applet } from './Applet'
 import { useConfirm } from './ConfirmDialog'
 import { MobileNav } from './Sidebar'
+import { TableNameDialog } from './TableNameDialog'
+import { TableView } from './TableView'
 import { WidgetsGrid } from './WidgetsGrid'
 import { getStored } from '../../lib/legacy'
 import { trackView } from '../lib/usage'
@@ -54,11 +60,12 @@ const KEEP_MOUNTED = 3
 
 function tabTitle(tab: Tab, applets: Map<string, CatalogApplet>): string {
   if (tab.ref === 'widgets') return 'Widgets'
+  if (isTableRef(tab.ref)) return tableTabTitle(tab.params)
   return applets.get(`view:${tab.ref.slice(5)}`)?.title ?? tab.ref.slice(5)
 }
 
 function sourceFolder(tab: Tab): string | null {
-  return tab.ref === 'widgets' ? null : tab.ref.slice(5).split('/')[0]
+  return tab.ref === 'widgets' || isTableRef(tab.ref) ? null : tab.ref.slice(5).split('/')[0]
 }
 
 // The last tab each person had open per space. Per browser, not shared: a
@@ -89,6 +96,11 @@ export function SpaceScreen({ space, workspace, tabRef }: Props) {
   const openTab = useOpenTab()
   const reorder = useReorderTabs()
   const [dragOver, setDragOver] = useState<string | null>(null)
+  // Tables made in the app (TableView.tsx): each is a tab of its own, `view:_table/<id>`.
+  const spaceTables = useSpaceTables(space.id)
+  const createTable = useCreateTable()
+  const openTableTab = useOpenTableTab()
+  const [namingTable, setNamingTable] = useState(false)
 
   const tabs = useMemo(
     () => workspace.tabs.filter(t => t.spaceId === space.id).sort((a, b) => a.position - b.position),
@@ -220,7 +232,7 @@ export function SpaceScreen({ space, workspace, tabRef }: Props) {
           {tabs.map(tab => {
             const active = tab.ref === activeRef
             const from = sourceFolder(tab)
-            const Icon = tab.ref === 'widgets' ? IconLayoutGrid : viewIcon(applets.get(`view:${tab.ref.slice(5)}`)?.icon)
+            const Icon = tab.ref === 'widgets' ? IconLayoutGrid : isTableRef(tab.ref) ? IconTable : viewIcon(applets.get(`view:${tab.ref.slice(5)}`)?.icon)
             return (
               <div
                 key={tab.id}
@@ -334,6 +346,32 @@ export function SpaceScreen({ space, workspace, tabRef }: Props) {
                   <DropdownMenuSeparator />
                 </>
               )}
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Tables</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => setNamingTable(true)}>
+                  <IconTablePlus stroke={1.75} />
+                  New table
+                </DropdownMenuItem>
+                {(spaceTables.data ?? []).map(table => {
+                  const ref = tableRef(table.id)
+                  return (
+                    <DropdownMenuItem
+                      key={table.id}
+                      onClick={() => {
+                        if (openViews.has(ref)) return navigate(tabPath(space.slug, ref))
+                        openTableTab.mutate(
+                          { tableId: table.id },
+                          { onSuccess: () => navigate(tabPath(space.slug, ref)), onError: err => toast(`Couldn't open ${table.name}: ${err.message}`, 'error') }
+                        )
+                      }}
+                    >
+                      <IconTable stroke={1.75} />
+                      <span className="flex-1 truncate">{table.name}</span>
+                      {openViews.has(ref) && <span className="text-xs text-muted-foreground">Open</span>}
+                    </DropdownMenuItem>
+                  )
+                })}
+              </DropdownMenuGroup>
               {ownFirst.map(folder => (
                 <DropdownMenuGroup key={folder}>
                   <DropdownMenuLabel>{folder === ownFolder ? `${folderName(folder)} (this space)` : folderName(folder)}</DropdownMenuLabel>
@@ -365,7 +403,7 @@ export function SpaceScreen({ space, workspace, tabRef }: Props) {
         {tabs.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
             <p>This space has no tabs open.</p>
-            <p>Open widgets or a view from any space with the + button.</p>
+            <p>Open widgets or a view from any space, or make a table, with the + button.</p>
           </div>
         )}
         {visited
@@ -376,6 +414,8 @@ export function SpaceScreen({ space, workspace, tabRef }: Props) {
             <div key={tab.ref} className={cn('absolute inset-0 overflow-auto', tab.ref !== activeRef && 'hidden')}>
               {tab.ref === 'widgets' ? (
                 <WidgetsGrid space={space} workspace={workspace} />
+              ) : isTableRef(tab.ref) ? (
+                <TableView tableId={tableIdOfRef(tab.ref)} onDeleted={() => navigate(`/${space.slug}`, { replace: true })} />
               ) : (
                 <Applet kind="view" refId={tab.ref.slice(5)} name={tabTitle(tab, applets)} spaceId={space.id} params={tab.params} />
               )}
@@ -384,6 +424,15 @@ export function SpaceScreen({ space, workspace, tabRef }: Props) {
       </main>
 
       {confirmDialog}
+      <TableNameDialog
+        open={namingTable}
+        onOpenChange={setNamingTable}
+        title={`New table in ${space.name}`}
+        description="A table you fill in here, with the columns you choose. Everyone who sees this space can open and edit it."
+        action="Make table"
+        busy="Making the table…"
+        onSubmit={name => createTable.mutateAsync({ spaceId: space.id, name }).then(({ tab }) => navigate(tabPath(space.slug, tab.ref)))}
+      />
     </div>
   )
 }

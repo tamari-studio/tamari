@@ -4,6 +4,7 @@
 // `bun run start` (serve the last build as is). Bun loads .env from the repo root.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { localSwitch } from './server/local'
 import { publicSupabaseUrl } from './server/supabase'
 import { staticFile } from './static-file'
 
@@ -17,11 +18,19 @@ if (!existsSync(entry) || !existsSync(join(DIST, 'index.html'))) {
   process.exit(1)
 }
 const { createTamariApp, startTamariCrons } = (await import(entry)) as {
-  createTamariApp: (root?: string) => { fetch: (r: Request) => Response | Promise<Response> }
+  createTamariApp: (root?: string, local?: ReturnType<typeof localSwitch> & {}) => { fetch: (r: Request) => Response | Promise<Response> }
   // Absent from a build older than cron functions.
   startTamariCrons?: () => { stop: () => void }
 }
-const app = createTamariApp(ROOT)
+const hostname = process.env.HOST ?? '127.0.0.1'
+// Local mode (server/local.ts): no database and no sign-in, for the person at this machine. Tamari
+// Desktop's launcher asks for it; so does `TAMARI_LOCAL=1 bun run dev` with no SUPABASE_URL set.
+// Decided here, once, from what the server started with: no request can turn it on.
+const local = localSwitch({ ...process.env, TAMARI_LOCAL_DIR: process.env.TAMARI_LOCAL_DIR || join(ROOT, '.tamari-local') }, hostname)
+// The window's token is this server's alone: space code runs in this process.
+delete process.env.TAMARI_LOCAL_TOKEN
+const app = createTamariApp(ROOT, local ?? undefined)
+if (local) console.log(`tamari: local mode, no database (state in ${local.dir})`)
 
 // Space cron functions (server/space-cron.ts): with --cron (the Compose install) or TAMARI_CRON=1 (MISO_CRON before the rename).
 // Off under `bun run dev` by default, so a laptop doesn't run a team's jobs (and send their mail).
@@ -31,6 +40,12 @@ const crons = cronOn ? startTamariCrons?.() : undefined
 // The same policy as vercel.json, except that connect-src names this app's Supabase instead of any
 // https host: a local Supabase is http, a hosted one https, and the origin is known here.
 function connectSources(): string {
+  // In local mode the database comes later, if at all: the launcher names where it will be, because
+  // a page that is already open keeps the policy it was served with.
+  if (local) {
+    const later = (process.env.TAMARI_LOCAL_CONNECT ?? '').split(' ').filter(origin => /^https?:\/\/[a-z0-9.:-]+$/.test(origin))
+    return later.flatMap(origin => [origin, origin.replace(/^http/, 'ws')]).join(' ')
+  }
   try {
     const url = new URL(publicSupabaseUrl())
     return `${url.origin} ${url.origin.replace(/^http/, 'ws')}`
@@ -53,7 +68,7 @@ const reusePort = process.argv.includes('--reuse-port')
 
 const server = Bun.serve({
   port,
-  hostname: process.env.HOST ?? '127.0.0.1',
+  hostname,
   reusePort,
   idleTimeout: 120,
   fetch(req) {

@@ -4,11 +4,11 @@
 // (the server leaves those out). Read-only; a collection's records can be
 // browsed here, as on the Shared data page this replaces.
 import { IconDatabase, IconPlug, IconStack2, IconTable, IconBolt } from '@tabler/icons-react'
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import { gmailEnvKeys, isConnectorEnabledForSpace, secretKeysFor } from '../../lib/connectors'
 import type { Connector, Space } from '../../lib/types'
 import { navigate, tabPath } from '../lib/router'
-import { useApplets, useCollections, useConnectors, useDataMap, useRecords, useWorkspace } from '../lib/queries'
+import { useApplets, useCollections, useConnectors, useDataMap, useRecord, useRecords, useWorkspace } from '../lib/queries'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Skeleton } from '../ui/skeleton'
@@ -49,7 +49,7 @@ function connectorKeys(connector: Connector): string[] {
   return secretKeysFor(connector.kind, connector.config)
 }
 
-export function DataPage({ collection }: { collection?: string }) {
+export function DataPage({ collection, record }: { collection?: string; record?: string }) {
   const dataMap = useDataMap()
   const collections = useCollections()
   const connectors = useConnectors()
@@ -273,7 +273,7 @@ export function DataPage({ collection }: { collection?: string }) {
                                 <IconDatabase size={16} stroke={1.75} />
                                 {showRecords ? 'Hide records' : 'Show records'}
                               </Button>
-                              {showRecords && <Records collection={source.name} spaces={workspace.data?.spaces ?? []} />}
+                              {showRecords && <Records collection={source.name} spaces={workspace.data?.spaces ?? []} linked={source.name === collection ? record : undefined} />}
                             </>
                           )}
                         </div>
@@ -302,18 +302,36 @@ function fields(data: unknown): [string, string][] {
   return Object.entries(data).map(([name, value]) => [name, show(value)])
 }
 
-function Records({ collection, spaces }: { collection: string; spaces: Space[] }) {
+// `linked`: the record a link (⌘K, /shared-data/<collection>/<key>) points at. It starts open and
+// in view, and is read on its own when it isn't among the newest records the list shows.
+function Records({ collection, spaces, linked }: { collection: string; spaces: Space[]; linked?: string }) {
   const records = useRecords(collection)
-  const [open, setOpen] = useState<string | null>(null)
+  const listed = linked === undefined || records.data?.some(r => r.key === linked)
+  const one = useRecord(collection, records.isSuccess && !listed ? linked : undefined)
+  const [open, setOpen] = useState<string | null>(linked ?? null)
   const spaceName = (id: string | null) => (id ? (spaces.find(s => s.id === id)?.name ?? id) : 'Every space')
+  // Once, when the linked record's row first shows.
+  const scrolled = useRef(false)
+  const intoView = (row: HTMLLIElement | null) => {
+    if (!row || scrolled.current) return
+    scrolled.current = true
+    row.scrollIntoView({ block: 'center' })
+  }
 
-  if (records.isPending) return <Skeleton className="h-24 w-full" />
+  if (records.isPending || one.isLoading) return <Skeleton className="h-24 w-full" />
   if (records.isError) return <p role="alert" className="text-sm text-destructive">Couldn't load the records: {records.error.message}</p>
-  if (records.data.length === 0) return <p className="text-sm text-muted-foreground">There are no records here that you can see.</p>
+  const shown = [...(one.data ?? []), ...records.data]
+  const missing = linked !== undefined && !shown.some(r => r.key === linked)
+  if (shown.length === 0) return <p className="text-sm text-muted-foreground">There are no records here that you can see.</p>
   return (
     <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
-      {records.data.map(record => (
-        <li key={record.key}>
+      {missing && (
+        <li role={one.isError ? 'alert' : 'status'} className={cn('px-3 py-2 text-sm', one.isError ? 'text-destructive' : 'text-muted-foreground')}>
+          {one.isError ? `Couldn't load the record: ${one.error.message}` : 'The record you opened is no longer here, or you can no longer see it. These are the newest records.'}
+        </li>
+      )}
+      {shown.map(record => (
+        <li key={record.key} ref={record.key === linked ? intoView : undefined}>
           <button
             type="button"
             aria-expanded={open === record.key}

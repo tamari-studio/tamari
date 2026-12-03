@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { rebuildOnChange } from './watch'
+import { contentChanges, rebuildOnChange } from './watch'
 
 // A build the test finishes by hand, so changes can arrive while it runs.
 function harness() {
@@ -59,4 +59,18 @@ test('ignored paths do not build', async () => {
   for (const file of ['.git/index', 'acme/.tamari/node_modules/x/index.js', '.generated/entry.ts', 'server.log', null]) h.onChange('change', file)
   await tick()
   expect(h.builds.length).toBe(0)
+})
+
+test('only files whose content changed count: not a metadata-only event, and a file seen before the watch only once it changes', () => {
+  const events: string[] = []
+  const mtimes: Record<string, number | null> = { 'old.tsx': 100, 'new.tsx': 2000, 'gone.tsx': null }
+  const onChange = contentChanges((_e, f) => events.push(String(f)), f => mtimes[f] ?? null, 1000)
+  onChange('change', 'old.tsx') // older than the watch: a read, not an edit
+  onChange('change', 'new.tsx')
+  onChange('change', 'new.tsx') // same mtime again: metadata only
+  mtimes['old.tsx'] = 3000
+  onChange('change', 'old.tsx')
+  onChange('rename', 'gone.tsx')
+  onChange('change', null)
+  expect(events).toEqual(['new.tsx', 'old.tsx', 'gone.tsx', 'null'])
 })

@@ -62,3 +62,9 @@ export function filterPaths(paths: readonly string[], query: string): string[] {
   if (words.length === 0) return [...paths]
   return paths.filter(p => words.every(w => p.toLowerCase().includes(w))).sort((a, b) => a.length - b.length || a.localeCompare(b))
 }
+
+/** The note a link asks for (`?note=<path>` in the address), when the vault has that note. */
+export function linkedNote(search: string, known: ReadonlySet<string>): string | null {
+  const path = new URLSearchParams(search).get('note')
+  return path !== null && known.has(path) ? path : null
+}

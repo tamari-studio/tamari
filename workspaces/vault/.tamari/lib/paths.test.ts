@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test'
 
-import { filterPaths, isNotePath, noteTitle, oneLine, requireNotePath } from './paths'
+import { filterPaths, isNotePath, linkedNote, noteTitle, oneLine, requireNotePath } from './paths'
+
+test('a link names a note only when the vault has it', () => {
+  const known = new Set(['Projects/Launch plan.md'])
+  expect(linkedNote('?note=Projects%2FLaunch%20plan.md', known)).toBe('Projects/Launch plan.md')
+  expect(linkedNote('?note=../secrets.md', known)).toBeNull()
+  expect(linkedNote('?other=1', known)).toBeNull()
+  expect(linkedNote('', known)).toBeNull()
+})
 
 test('a note path is a relative .md path outside dot folders and node_modules', () => {
   for (const ok of ['index.md', '02-Projects/Launch plan.md', 'Areas/Økonomi/2026 budget (draft).md']) expect(isNotePath(ok)).toBe(true)

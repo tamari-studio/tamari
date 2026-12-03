@@ -7,6 +7,19 @@
     "incremental": false,
     "rootDirs": [".."]
   },
-  "include": ["./pr-writer/.tamari/**/*.ts", "./pr-writer/.tamari/**/*.tsx", "./newsletter/.tamari/**/*.ts", "./newsletter/.tamari/**/*.tsx"],
+  "include": [
+    "./pr-writer/.tamari/**/*.ts",
+    "./pr-writer/.tamari/**/*.tsx",
+    "./newsletter/.tamari/**/*.ts",
+    "./newsletter/.tamari/**/*.tsx",
+    "./gantt/.tamari/**/*.ts",
+    "./gantt/.tamari/**/*.tsx",
+    "./event-calendar/.tamari/**/*.ts",
+    "./event-calendar/.tamari/**/*.tsx",
+    "./data-grid/.tamari/**/*.ts",
+    "./data-grid/.tamari/**/*.tsx",
+    "./filter-builder/.tamari/**/*.ts",
+    "./filter-builder/.tamari/**/*.tsx"
+  ],
   "exclude": ["**/node_modules/**"]
 }
