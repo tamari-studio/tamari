@@ -103,6 +103,12 @@ can still have a Dockerfile.
 | `tamari vercel prepare [--build]` | `runtime: vercel` only. Makes `.tamari/vercel` (the pinned shell with the org's spaces copied in) ready to deploy. `--build` also installs and builds it, which is what CI runs first and what to run on a Mac to try the path |
 | `tamari provision --slug <s> --owner-email <e> [--target local\|hosted] …` | Sets up a new twin's database, accounts and hosting in one go. See "tamari provision" below |
 
+Admins and owners also see a newer release in the app: "Update to vX.Y.Z" in the sidebar (server/shell-update.ts
+looks for the shell repo's newest tag every six hours: with git on a Mac install, like `tamari update`,
+and through GitHub's API elsewhere). On a `runtime: local` install the app runs
+`tamari update --yes` itself, which also applies the release's migrations, and the page reloads on
+the new shell. On Vercel or in a container it only says to run `tamari update` in the org repo.
+
 An install or update:
 
 1. Clones the tag into `.tamari/shell.next`, links the org's spaces and `.env`, installs packages and

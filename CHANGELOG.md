@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.1 (2026-12-04)
+
+What an org notices: admins and owners see "Update to vX.Y.Z" in the sidebar when a newer release
+exists. On a Mac install a click runs `tamari update` in the background and reloads the page when
+the new shell is up; if the update fails, the previous shell stays and the sidebar says so. On
+Vercel or in a container the notice says to run `tamari update` in the org repo. No migrations, no
+steps for the org.
+
 ## v1.2.0 (2026-12-03)
 
 What an org notices: tables anyone can make without code, a widgets grid that arranges itself,

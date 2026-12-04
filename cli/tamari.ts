@@ -27,7 +27,7 @@ import { SPACE_DIR } from '../app/lib/legacy'
 import { accessToken, applyPending, managementQuery, migrationFiles, plan } from './migrate'
 import { CONFIG, GITIGNORE, addDesignRules, configText, hasConfig, loadOrg, orgHome, parseConfig, writeVersion, type Org } from './org'
 import { main as template } from './template'
-import { cloneShell, dirs, healthy, installShim, installedVersion, label, logFile, prepare, remoteTags, restartService, seedSpaces, swapBack, swapIn } from './shell'
+import { cloneShell, dirs, healthy, installShim, installedVersion, label, logFile, prepare, remoteTags, restartService, seedSpaces, swapBack, swapIn, updateFailedFile } from './shell'
 import { writeDockerFiles } from './docker'
 import { prepareVercel, writeWorkflow, WORKFLOW } from './vercel'
 
@@ -100,6 +100,7 @@ async function installTag(org: Org, tag: string, yes: boolean): Promise<void> {
   }
   if (!existsSync(d.prev)) throw new Error(`Shell ${tag} did not come up on port ${config.port}; see ${logFile(config)}`)
   swapBack(root)
+  writeFileSync(updateFailedFile(d.shell), `${tag}\n`)
   restartService(config, root)
   throw new Error(`Shell ${tag} did not come up on port ${config.port}, so the previous shell is back. See ${logFile(config)}`)
 }

@@ -3,6 +3,7 @@ import {
   IconChartBar,
   IconChevronDown,
   IconChevronRight,
+  IconCircleArrowUp,
   IconCompass,
   IconDatabase,
   IconFolder,
@@ -19,8 +20,12 @@ import {
   IconSettings,
   IconUsers,
 } from '@tabler/icons-react'
-import { useEffect, useState, type DragEvent } from 'react'
-import type { Space } from '../../lib/types'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
+import type { ShellUpdate, Space } from '../../lib/types'
+import { api } from '../lib/http'
+import { updateProgress } from '../lib/shell-update'
+import { useConfirm } from './ConfirmDialog'
 import { spaceIcon } from '../lib/icons'
 import { DRAG_TYPE, markTabRemoved, readDragItem } from '../lib/drag'
 import { startTour } from '../lib/onboarding'
@@ -361,6 +366,7 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
           )}
         </nav>
         <div className="mx-2 my-1.5 border-t" />
+        {canManageMembers && !noDatabase && <UpdateRow collapsed={collapsed} />}
         <NavRow active={false} onClick={startTour} icon={<IconCompass size={16} stroke={1.75} className="mx-0.5" />} label="Take the tour" collapsed={collapsed} tour="tour" />
         {!noDatabase && (
           <NavRow active={feedbackOpen} onClick={() => setFeedbackOpen(true)} icon={<IconMessageReport size={16} stroke={1.75} className="mx-0.5" />} label="Feedback" collapsed={collapsed} tour="feedback" />
@@ -422,6 +428,65 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
 
 // Proposals exist only where the install has them (the Compose install); admins and owners see
 // how many wait for them, a member their own that wait.
+// Ten minutes covers a clone, install, build and restart; past that the update is taken as failed.
+const UPDATE_GIVE_UP_MS = 10 * 60_000
+
+// "Update to vX.Y.Z" for admins and owners when a newer shell release is out (server/shell-update.ts).
+// On a Mac install it runs `tamari update` and reloads once the new shell answers; elsewhere it says
+// where the update happens.
+function UpdateRow({ collapsed }: { collapsed: boolean }) {
+  const [started, setStarted] = useState<{ from: string | null; at: number } | null>(null)
+  const [confirm, dialog] = useConfirm()
+  const status = useQuery({
+    queryKey: ['shell-update'],
+    queryFn: () => api<ShellUpdate>('/api/shell-update'),
+    staleTime: 60 * 60_000,
+    retry: started ? true : 1,
+    refetchInterval: started ? 3000 : false
+  })
+  const done = useRef(false)
+  useEffect(() => {
+    if (!started || done.current) return
+    // While the server restarts the check fails: that is part of the update, not its end.
+    const progress = updateProgress(started.from, status.isError ? null : (status.data ?? null))
+    if (progress === 'done') {
+      done.current = true
+      location.reload()
+    } else if (progress === 'failed' || Date.now() - started.at > UPDATE_GIVE_UP_MS) {
+      setStarted(null)
+      toast(`The update didn't finish, so ${APP_NAME} stays on ${started.from}. The service log in ~/Library/Logs says why.`, 'error')
+    }
+  }, [started, status.data, status.isError, status.dataUpdatedAt, status.errorUpdatedAt])
+
+  const data = status.data
+  if (!data?.available && !started) return null
+  const label = started ? `Updating to ${data?.latest ?? 'the new version'}…` : `Update to ${data!.latest}`
+  const run = async () => {
+    if (started || !data) return
+    if (!data.canRun) {
+      toast(`${APP_NAME} ${data.latest} is out. This install updates from its org repo: run \`tamari update\` there and push the new pin.`)
+      return
+    }
+    confirm({
+      title: `Update to ${data.latest}?`,
+      description: `${APP_NAME} restarts with the new version in a minute or two, for everyone using it. This page reloads when it's back.`,
+      action: 'Update',
+      run: () => {
+        api<ShellUpdate>('/api/shell-update', { method: 'POST' }).then(
+          () => setStarted({ from: data.current, at: Date.now() }),
+          err => toast(err instanceof Error ? err.message : String(err), 'error')
+        )
+      }
+    })
+  }
+  return (
+    <>
+      <NavRow active={false} onClick={run} icon={<IconCircleArrowUp size={16} stroke={1.75} className="mx-0.5 text-primary" />} label={label} collapsed={collapsed} />
+      {dialog}
+    </>
+  )
+}
+
 function useProposalsNav(decider: boolean): { shown: boolean; waiting: number } {
   const data = useProposals().data
   return { shown: Boolean(data), waiting: (data ?? []).filter(p => p.status === 'open' && (decider || p.mine)).length }

@@ -44,6 +44,13 @@ function commitSha(): string | null {
   return r.success ? r.stdout.toString().trim() : null
 }
 
+// The release tag this checkout is at (a clone of vX.Y.Z by `tamari install` or CI), else null.
+function shellVersion(): string | null {
+  const r = Bun.spawnSync(['git', 'describe', '--tags', '--exact-match'], { cwd: ROOT, stdout: 'pipe', stderr: 'ignore' })
+  const tag = r.success ? r.stdout.toString().trim() : ''
+  return /^v\d+\.\d+\.\d+$/.test(tag) ? tag : null
+}
+
 function fresh(dir: string): void {
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
@@ -265,7 +272,7 @@ async function buildServer(catalog: Catalog, functions: SpaceFunctions, commit: 
       ``,
       `// \`local\` is local mode (server/local.ts): only app/serve.ts passes it, never api/server.ts.`,
       `export function createTamariApp(root?: string, local?: { dir: string; token: string | null; email?: string | null }) {`,
-      `  return createApp({ catalog, dataMap, modules, functions, publicModules, cronModules, commit: ${JSON.stringify(commit)}, builtAt: ${JSON.stringify(builtAt)}, root, local })`,
+      `  return createApp({ catalog, dataMap, modules, functions, publicModules, cronModules, commit: ${JSON.stringify(commit)}, builtAt: ${JSON.stringify(builtAt)}, shellVersion: ${JSON.stringify(shellVersion())}, root, local })`,
       `}`,
       ``,
       `// A long-running server's own cron (serve.ts --cron); on Vercel the platform calls /api/cron/*.`,

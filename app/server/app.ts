@@ -74,6 +74,7 @@ import { mayMakeTeam, NAME_MAX, needsWelcome, parseWelcome, selectableDepartment
 import { addSamples, parseSamples, sampleImage, sampleSpaces, type SamplesOptions } from './samples'
 import { registerDesktopRoutes } from './desktop'
 import { createLocal, isLocalOwner, type LocalMode } from './local'
+import { createShellUpdates } from './shell-update'
 import { registerTableRoutes, supabaseTablesStore, type TablesStore } from './tables'
 
 export type AppOptions = {
@@ -89,6 +90,10 @@ export type AppOptions = {
   cronSecret?: () => string | undefined
   commit: string | null
   builtAt: string
+  // The release tag this build was made from (`git describe` at build time), or null off a release.
+  shellVersion?: string | null
+  // Test seam: the update check and `tamari update` (server/shell-update.ts).
+  shellUpdates?: ReturnType<typeof createShellUpdates>
   // A folder holding workspaces/<folder>/<media>, for streaming workspace media (fileUrl): the
   // spaces checkout locally, the copy the build ships with the function on Vercel.
   root?: string
@@ -363,6 +368,19 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   app.get('/api/me', c => {
     const { token: _token, ...me } = c.get('user')
     return c.json(me)
+  })
+
+  // A newer shell release, for admins and owners; on a Mac install they can start `tamari update` here.
+  const shellUpdates = options.shellUpdates ?? createShellUpdates({ current: options.shellVersion ?? null, shellRoot: options.root })
+  const UPDATE_ADMIN = 'Only admins and owners update Tamari.'
+  app.get('/api/shell-update', async c => {
+    guardAdmin(c.get('user'), UPDATE_ADMIN)
+    return c.json(await shellUpdates.status(), 200, { 'Cache-Control': 'private, no-store' })
+  })
+  app.post('/api/shell-update', async c => {
+    guardAdmin(c.get('user'), UPDATE_ADMIN)
+    if (!(await shellUpdates.start())) return c.json({ error: "Tamari can't update itself here, or it is already up to date or updating." }, 409)
+    return c.json(await shellUpdates.status(), 202)
   })
 
   // --- Spaces, tabs, layouts ----------------------------------------------------

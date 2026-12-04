@@ -130,6 +130,12 @@ export function swapBack(root: string): void {
   renameSync(d.prev, d.shell)
 }
 
+/**
+ * Left in the shell that `tamari update` put back, for the app's update notice (app/server/shell-update.ts):
+ * the restarted server has no other way to know. It lives in shell/, so the next shell that is swapped in has none.
+ */
+export const updateFailedFile = (shellDir: string) => join(shellDir, '.update-failed')
+
 const launchAgents = (home: string) => join(home, 'Library', 'LaunchAgents')
 
 /**

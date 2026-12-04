@@ -295,6 +295,19 @@ export type SpaceAccessResponse = {
   spaces: SpaceAccessEntry[]
 }
 
+// A newer shell release (GET /api/shell-update, server/shell-update.ts), for admins and owners.
+export type ShellUpdate = {
+  current: string | null
+  latest: string | null
+  // A newer release than this build's.
+  available: boolean
+  // This server can run `tamari update` itself (a Mac install).
+  canRun: boolean
+  running: boolean
+  // The last run here ended without the new shell (`tamari update` put the old one back).
+  failed: boolean
+}
+
 export type ClientConfig = {
   supabaseUrl: string
   supabasePublishableKey: string
