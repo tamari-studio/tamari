@@ -474,7 +474,7 @@ Server functions for an assistant or another space, in `workspaces/vault/.tamari
 
 ## Starter templates
 
-A new install has one space. `template/spaces/` holds a first space for seven kinds of team, each
+A new install has one space. A new Docker Compose install also starts with three starter spaces: Clients, Pipeline and Roadmap. `template/spaces/` holds a first space for seven kinds of team, each
 with one page, one widget and example rows you can load and remove:
 
 | Type | Space | What it does |
@@ -501,7 +501,7 @@ decision log) into a vault. After that the space is yours to change. Details are
 ### Community spaces
 
 `community/` holds more spaces, cleaned of everything that belonged to the team they came from:
-eight that work (`email-checker`, `pr-writer`, `newsletter`, and five ReUI components with sample
+nine that work (`email-checker`, `pr-writer`, `newsletter`, `viewer`, and five ReUI components with sample
 data: `gantt`, `data-grid`, `event-calendar`, `filter-builder`, `cascader`) and eight blueprints, an empty draft
 plus a `SPACE.md` spec that your own coding agent builds over MCP (`floorplan`, `my-day`,
 `roadmap`, `outreach`, `kpi-board`, `budget`, `handbook`, `funding`).
@@ -594,7 +594,8 @@ make one; it can't be turned on later). What the token's member may change is ch
 - **An admin or owner** changes any of the company's spaces, live.
 - **A member** makes **draft spaces** and changes only their own drafts, at most 3. A draft is
   listed in its author's sidebar only. Admins and owners may reach it by its address, and the app
-  shows them a warning first, because opening it runs code nobody has reviewed. A draft's views and
+  shows them a warning first, because nobody has reviewed its code. That code runs in a sandbox
+  without their session ([the draft sandbox](draft-sandbox.md)). A draft's views and
   widgets work at once; its server functions (`*.server.ts`) run only once it is approved (the
   build decides which modules are unchanged, `app/server/drafts.ts`). Its public and cron functions
   (`*.public.ts`, `*.cron.ts`) don't exist until then, not even unchanged ones in a draft copy.
@@ -608,10 +609,18 @@ make one; it can't be turned on later). What the token's member may change is ch
   compared with the commit the copy started from, and approve or reject it with a reason. Approving
   copies the draft over the space in one change (one build, one commit with the member as its
   author) and removes the copy; if the space changed since the copy was made, the proposal is out of
-  date and nothing is copied; if it doesn't build, nothing changes. "Open the draft" runs the
-  member's code in the admin's browser, after the warning. Members see their own proposals and can
-  withdraw one. A member has at most 3 drafts, copies included, so at most 3 open proposals
+  date and nothing is copied; if it doesn't build, nothing changes. The page shows the changes as
+  text only and has no button that opens the draft (see the next point). Members see their own
+  proposals and can withdraw one. A member has at most 3 drafts, copies included, so at most 3 open proposals
   (`app/server/proposals.ts`, `proposal-flow.ts`).
+
+- **Opening someone else's draft runs its code as you.** A draft is served from the app's own
+  address, so its views and widgets run in the browser of whoever opens it, with that person's
+  session: for an admin that includes every API call an admin can make, approving proposals among
+  them. That is why the app shows a warning before an admin opens a draft by its address, and why
+  the Proposals page never opens one. Read the changes on the Proposals page first, and open a draft
+  only from someone you trust. Serving drafts from a separate address or a sandboxed frame would
+  close this; it is not built.
 
 Tamari's own spaces can't be changed (each start puts them back as Tamari ships them), a path must
 stay inside the space's `.tamari/` folder, and every file must pass the design checks (Tabler icons

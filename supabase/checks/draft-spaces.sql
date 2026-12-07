@@ -96,7 +96,7 @@ insert into auth.users (id, email, email_confirmed_at, aud, role, raw_user_meta_
 delete from app.app_user where email = 'service@drafts.test';
 insert into miso.members (user_id, role) values ('00000000-0000-0000-0000-0000000008d9', 'service') on conflict (user_id) do update set role = 'service';
 select pg_temp.as_user('00000000-0000-0000-0000-0000000008d9');
-select miso.sync_spaces('[{"id": "new-draft", "slug": "newdraft", "name": "New", "folder": "new-draft-folder", "draft": true, "created_by": "00000000-0000-0000-0000-0000000008d2"},
+select from miso.sync_spaces('[{"id": "new-draft", "slug": "newdraft", "name": "New", "folder": "new-draft-folder", "draft": true, "created_by": "00000000-0000-0000-0000-0000000008d2"},
                           {"id": "open-x", "slug": "openx", "name": "Open", "folder": null, "draft": true, "created_by": "00000000-0000-0000-0000-0000000008d3"}]'::jsonb);
 reset role;
 select pg_temp.ok('a new spaces.json entry marked draft starts as its creator''s draft',

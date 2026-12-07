@@ -109,8 +109,10 @@ Only the first start on a new spaces volume uses the seed. Its folders become th
 (not Tamari's), and its records are added with the secret key, skipping any record that exists. If
 the records can't go in on that start, the log says so and each next start tries again, until they
 went in once. After that, later starts and upgrades never touch the spaces or the records, so edits
-and removals stay. Without `selfhost/seed/` the
-install is the same as without a sample.
+and removals stay. Without `selfhost/seed/` a new install starts with three starter spaces from
+`template/spaces/` instead (Clients, Pipeline and Roadmap), added the same way: on the first start
+of a new, empty volume only, and the company's own from then on. An install that already has a
+volume never gets them.
 
 ## Upgrade
 

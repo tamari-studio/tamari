@@ -111,7 +111,7 @@ export function fromThisMachine(request: { url: string; header: (name: string) =
 }
 
 // Routes app.ts already has that need no database: they run as they are for the local owner.
-const AS_IS = [/^\/api\/(catalog|me|data-map|samples)$/, /^\/api\/(rpc|files|desktop)\//]
+const AS_IS = [/^\/api\/(catalog|me|data-map|samples|shell-update)$/, /^\/api\/(rpc|files|desktop)\//]
 // Routes this file answers itself.
 const OWN = [
   /^\/api\/local\//,

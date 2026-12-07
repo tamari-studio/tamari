@@ -312,12 +312,14 @@ test('an admin is told which roles see a space; a member is not', async () => {
 
 test('whoami says who the token signs in as, their company and the spaces they see', async () => {
   const forMember = (await call(await connect(memberToken), 'whoami')).json
-  expect(Object.keys(forMember)).toEqual(['name', 'email', 'company', 'spaces'])
+  expect(Object.keys(forMember)).toEqual(['name', 'email', 'tier', 'company', 'spaces'])
+  expect(forMember.tier).toBe('member')
   expect(forMember.company).toBe('Acme')
   expect(forMember.spaces.map((s: { slug: string }) => s.slug)).not.toContain('board')
   expect(forMember.spaces[0]).toEqual({ name: 'Renamed tamari', slug: expect.any(String) })
   const forAdmin = (await call(await connect(adminToken), 'whoami')).json
   expect(forAdmin.spaces.map((s: { slug: string }) => s.slug)).toContain('board')
+  expect(forAdmin.tier).toBe('admin')
   expect(forAdmin.email).not.toBe(forMember.email)
 })
 

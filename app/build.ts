@@ -18,7 +18,8 @@ import tailwind from 'bun-plugin-tailwind'
 import { scanCatalog } from './lib/catalog'
 import { mediaFiles } from './lib/media'
 import type { BuildManifest, Catalog, ClientConfig, SpaceFunctions } from './lib/types'
-import { appletRuntimePlugin, ROOT, rootResolverPlugin } from './build/plugins'
+import { appletRuntimePlugin, DRAFT_FRAME, ROOT, rootResolverPlugin } from './build/plugins'
+import { FRAME_DIR, FRAME_HTML, FRAME_LOADER } from './lib/draft-frame'
 import { scanDataMap } from './build/data-map'
 import { markSameModules, serverFiles, sourceDirs } from './build/space-files'
 import { draftGuardPlugin } from './build/draft-guard'
@@ -45,9 +46,11 @@ function commitSha(): string | null {
 }
 
 // The release tag this checkout is at (a clone of vX.Y.Z by `tamari install` or CI), else null.
+// Tamari Desktop's shell has no git: its build wrote the release into .desktop-version ("vX.Y.Z <time>").
 function shellVersion(): string | null {
+  const stamp = join(ROOT, '.desktop-version')
   const r = Bun.spawnSync(['git', 'describe', '--tags', '--exact-match'], { cwd: ROOT, stdout: 'pipe', stderr: 'ignore' })
-  const tag = r.success ? r.stdout.toString().trim() : ''
+  const tag = existsSync(stamp) ? readFileSync(stamp, 'utf8').split(' ')[0]! : r.success ? r.stdout.toString().trim() : ''
   return /^v\d+\.\d+\.\d+$/.test(tag) ? tag : null
 }
 
@@ -87,11 +90,19 @@ function entryName(ref: string, kind: 'view' | 'widget'): string {
   return `${kind}--${ref.replace('/', '--')}`
 }
 
+// A draft's views and widgets are not part of the app's bundle: each is bundled on its own
+// (buildDrafts) and runs in a sandboxed frame (lib/draft-frame.ts).
+function draftApplets(catalog: Catalog) {
+  const drafts = new Set(catalog.spaces.filter(s => s.draft).map(s => s.folder))
+  return catalog.applets.filter(a => drafts.has(a.ref.split('/')[0]!))
+}
+
 function writeGenerated(catalog: Catalog): { entries: string[]; stylesPath: string } {
   fresh(GENERATED)
   mkdirSync(join(GENERATED, 'entries'), { recursive: true })
   const entries = [join(CLIENT, 'main.tsx')]
-  for (const applet of catalog.applets) {
+  const drafts = new Set(draftApplets(catalog))
+  for (const applet of catalog.applets.filter(a => !drafts.has(a))) {
     const file = join(GENERATED, 'entries', `${entryName(applet.ref, applet.kind)}.tsx`)
     writeFileSync(file, `export { default } from ${JSON.stringify(join(ROOT, applet.file))}\n`)
     entries.push(file)
@@ -124,6 +135,65 @@ function formatLogs(logs: { message: string; position?: { file: string; line: nu
   return logs.map(l => `  ${l.position ? `${relative(ROOT, l.position.file)}:${l.position.line} ` : ''}${l.message}`).join('\n')
 }
 
+function checkBundle(result: Awaited<ReturnType<typeof Bun.build>>): void {
+  if (!result.success) throw new Error(`Client build failed:\n${formatLogs(result.logs)}`)
+  if (SPACES_VOLUME) {
+    const metafile = (result as unknown as { metafile?: Parameters<typeof bundleInputProblems>[0] }).metafile
+    const problems = metafile ? bundleInputProblems(metafile, { root: realpathSync(ROOT), cwd: process.cwd() }) : ["the bundler gave no list of the files it read, so the space's packages can't be checked."]
+    if (problems.length) throw new Error(`Client build failed:\n${problems.slice(0, 20).map(p => `  ${p}`).join('\n')}`)
+  }
+}
+
+const define = {
+  'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production'),
+  'process.env.TAMARI_DEPLOY_ENV': JSON.stringify(process.env.VERCEL_ENV ?? 'local')
+}
+
+// Each draft view or widget as one script with everything it needs (its own React, and
+// client/runtime/draft-frame.tsx in place of the shell's runtime), kept as text for the API to
+// hand to whoever may see the draft (GET /api/draft-applets): never a file under dist/.
+// Returns applet key → the JSON file with its `code` and `css`.
+async function buildDrafts(catalog: Catalog): Promise<Record<string, string>> {
+  const applets = draftApplets(catalog)
+  if (!applets.length) return {}
+  const dir = join(GENERATED, 'drafts')
+  mkdirSync(dir, { recursive: true })
+  const entries = applets.map(applet => {
+    const file = join(dir, `${entryName(applet.ref, applet.kind)}.tsx`)
+    writeFileSync(file, `import { mount } from ${JSON.stringify(DRAFT_FRAME)}\nimport Applet from ${JSON.stringify(join(ROOT, applet.file))}\nmount(Applet)\n`)
+    return file
+  })
+  const result = await Bun.build({
+    entrypoints: entries,
+    target: 'browser',
+    format: 'iife',
+    minify: !dev,
+    naming: '[name].[ext]',
+    define,
+    plugins: [
+      draftGuardPlugin(ROOT, catalog, installed),
+      ...(SPACES_VOLUME ? [packageGuardPlugin(join(ROOT, 'workspaces'))] : []),
+      appletRuntimePlugin(DRAFT_FRAME),
+      rootResolverPlugin({ target: 'browser' }),
+      tailwind
+    ],
+    ...(SPACES_VOLUME ? { metafile: true } : {}),
+    throw: false
+  })
+  checkBundle(result)
+  const files: Record<string, string> = {}
+  for (const applet of applets) {
+    const name = entryName(applet.ref, applet.kind)
+    const output = (ext: string) => result.outputs.find(o => basename(o.path) === `${name}${ext}`)
+    const code = output('.js')
+    if (!code) throw new Error(`Client build produced no bundle for the draft ${applet.kind} ${applet.ref}`)
+    const file = join(dir, `${name}.json`)
+    writeFileSync(file, JSON.stringify({ code: await code.text(), css: (await output('.css')?.text()) ?? '' }))
+    files[`${applet.kind}:${applet.ref}`] = file
+  }
+  return files
+}
+
 async function buildClient(catalog: Catalog, entries: string[], stylesPath: string) {
   fresh(DIST)
   const result = await Bun.build({
@@ -136,10 +206,7 @@ async function buildClient(catalog: Catalog, entries: string[], stylesPath: stri
     sourcemap: dev ? 'linked' : 'none',
     publicPath: '/assets/',
     naming: { entry: '[name]-[hash].[ext]', chunk: 'chunk-[hash].[ext]', asset: '[name]-[hash].[ext]' },
-    define: {
-      'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production'),
-      'process.env.TAMARI_DEPLOY_ENV': JSON.stringify(process.env.VERCEL_ENV ?? 'local')
-    },
+    define,
     plugins: [
       draftGuardPlugin(ROOT, catalog, installed),
       ...(SPACES_VOLUME ? [packageGuardPlugin(join(ROOT, 'workspaces'))] : []),
@@ -151,12 +218,7 @@ async function buildClient(catalog: Catalog, entries: string[], stylesPath: stri
     ...(SPACES_VOLUME ? { metafile: true } : {}),
     throw: false
   })
-  if (!result.success) throw new Error(`Client build failed:\n${formatLogs(result.logs)}`)
-  if (SPACES_VOLUME) {
-    const metafile = (result as unknown as { metafile?: Parameters<typeof bundleInputProblems>[0] }).metafile
-    const problems = metafile ? bundleInputProblems(metafile, { root: realpathSync(ROOT), cwd: process.cwd() }) : ["the bundler gave no list of the files it read, so the space's packages can't be checked."]
-    if (problems.length) throw new Error(`Client build failed:\n${problems.slice(0, 20).map(p => `  ${p}`).join('\n')}`)
-  }
+  checkBundle(result)
 
   const entryOutputs = result.outputs.filter(o => o.kind === 'entry-point')
   // Exact `<name>-<hash>.<ext>`: a prefix match would let `partners` pick up
@@ -213,6 +275,9 @@ function writeIndexHtml(mainSrc: string, css: string[], config: ClientConfig | n
     ...css.map(href => `<link rel="stylesheet" href="${href}" />`),
     `<script type="module" src="${mainSrc}"></script>`
   ].join('\n    ')
+  mkdirSync(join(DIST, FRAME_DIR), { recursive: true })
+  writeFileSync(join(DIST, FRAME_DIR, 'frame.html'), FRAME_HTML)
+  writeFileSync(join(DIST, FRAME_DIR, 'frame.js'), FRAME_LOADER)
   writeFileSync(join(DIST, 'index.html'), template.replace('<!-- tamari:head -->', head).replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(WORDMARK)}</title>`))
 }
 
@@ -232,7 +297,7 @@ function copyMedia(catalog: Catalog): number {
   return count
 }
 
-async function buildServer(catalog: Catalog, functions: SpaceFunctions, commit: string | null, builtAt: string) {
+async function buildServer(catalog: Catalog, functions: SpaceFunctions, drafts: Record<string, string>, commit: string | null, builtAt: string) {
   fresh(API_GENERATED)
   copyMedia(catalog)
   // A draft's own server modules are never bundled: they don't run (server/drafts.ts), and an
@@ -269,10 +334,13 @@ async function buildServer(catalog: Catalog, functions: SpaceFunctions, commit: 
       `const cronModules = {`,
       ...cronFiles.map(f => `  ${JSON.stringify(f.key)}: () => import(${JSON.stringify(f.path)}),`),
       `}`,
+      `const draftApplets = {`,
+      ...Object.entries(drafts).map(([key, path]) => `  ${JSON.stringify(key)}: () => import(${JSON.stringify(path)}),`),
+      `}`,
       ``,
       `// \`local\` is local mode (server/local.ts): only app/serve.ts passes it, never api/server.ts.`,
       `export function createTamariApp(root?: string, local?: { dir: string; token: string | null; email?: string | null }) {`,
-      `  return createApp({ catalog, dataMap, modules, functions, publicModules, cronModules, commit: ${JSON.stringify(commit)}, builtAt: ${JSON.stringify(builtAt)}, shellVersion: ${JSON.stringify(shellVersion())}, root, local })`,
+      `  return createApp({ catalog, dataMap, modules, functions, publicModules, cronModules, draftApplets, commit: ${JSON.stringify(commit)}, builtAt: ${JSON.stringify(builtAt)}, shellVersion: ${JSON.stringify(shellVersion())}, root, local })`,
       `}`,
       ``,
       `// A long-running server's own cron (serve.ts --cron); on Vercel the platform calls /api/cron/*.`,
@@ -328,7 +396,8 @@ const manifest: BuildManifest = {
   css: client.css
 }
 writeFileSync(join(DIST, 'manifest.json'), JSON.stringify(manifest))
-const server = await buildServer(catalog, functions, commit, builtAt)
+const drafts = await buildDrafts(catalog)
+const server = await buildServer(catalog, functions, drafts, commit, builtAt)
 publish(DIST)
 publish(API_GENERATED)
 

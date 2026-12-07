@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spaceDirPath } from '../lib/space-dir'
-import { addSamples, parseSamples, sampleImage, sampleSpaces } from './samples'
+import { addSamples, addStarters, parseSamples, sampleImage, sampleSpaces, STARTERS } from './samples'
 import { commit, initRepo, spacesGit } from './spaces-volume'
 
 const REAL = join(import.meta.dir, '..', '..', 'template')
@@ -70,4 +70,13 @@ test('a picture is served only for a template that names one', () => {
   expect(sampleImage('agency', templates)).toEqual({ path: join(templates, 'spaces', 'agency', 'preview.png'), contentType: 'image/png' })
   expect(sampleImage('events', templates)).toBeNull()
   expect(sampleImage('nope', templates)).toBeNull()
+})
+
+test('a new install starts with the three starters after its own space, whose id stays', () => {
+  const { dir } = setup()
+  expect(addStarters(dir, REAL)).toEqual(STARTERS)
+  const spaces = JSON.parse(readFileSync(join(dir, 'spaces.json'), 'utf8')).spaces as { folder: string; id: string }[]
+  expect(spaces.map(s => s.folder)).toEqual(['tamari', ...STARTERS])
+  expect(spaces[0]!.id).toBe('miso')
+  for (const folder of STARTERS) expect(existsSync(join(spaceDirPath(join(dir, folder)), 'views'))).toBe(true)
 })

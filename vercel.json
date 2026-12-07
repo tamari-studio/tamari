@@ -32,7 +32,7 @@
       ]
     },
     {
-      "source": "/((?!api/public/).*)",
+      "source": "/((?!api/public/|draft-frame/).*)",
       "headers": [
         {
           "key": "X-Content-Type-Options",
@@ -70,6 +70,27 @@
         {
           "key": "Content-Security-Policy",
           "value": "sandbox allow-forms; default-src 'none'; img-src 'self' data: https:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        }
+      ]
+    },
+    {
+      "source": "/draft-frame/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
         }
       ]
     }

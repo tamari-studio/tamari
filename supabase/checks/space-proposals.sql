@@ -47,7 +47,7 @@ delete from app.app_user where email = 'service@proposals.test';
 insert into miso.members (user_id, role) values ('00000000-0000-0000-0000-0000000009a9', 'service') on conflict (user_id) do update set role = 'service';
 
 select pg_temp.as_user('00000000-0000-0000-0000-0000000009a9');
-select miso.sync_spaces('[{"id": "live-p--draft-abc123", "slug": "live-p--draft-abc123", "name": "Live (your draft)", "folder": "live-p--draft-abc123", "draft": true,
+select from miso.sync_spaces('[{"id": "live-p--draft-abc123", "slug": "live-p--draft-abc123", "name": "Live (your draft)", "folder": "live-p--draft-abc123", "draft": true,
                            "created_by": "00000000-0000-0000-0000-0000000009a2", "parent_id": "live-p"},
                           {"id": "stray-p", "slug": "strayp", "name": "Stray", "folder": "strayp", "draft": false, "parent_id": "live-p"}]'::jsonb);
 select pg_temp.ok('the service account adds a proposal',

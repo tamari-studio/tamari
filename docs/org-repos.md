@@ -1,5 +1,11 @@
 # Running Tamari in an org repo
 
+> **For teams that already run Tamari from an org repo.** A new team doesn't start here: it runs
+> Tamari with Docker Compose (`selfhost/README.md`), where members' AI tools build spaces and admins
+> approve them in the app. This page stays correct for the org repos that exist. Setting up a new
+> hosted org with `tamari provision --target hosted` is untested: see
+> [What is tested](#what-is-tested).
+
 An org doesn't fork or clone this repo. It keeps its own repo, usually its
 PARA vault, and installs a tagged release of this shell into a gitignored folder inside it. Shell
 updates arrive with `tamari update` (the old `miso` command still works as an alias).
@@ -101,7 +107,7 @@ can still have a Dockerfile.
 | `tamari template list`, `tamari template add <type> [--as <folder>] [--vault <folder>]` | Lists the starter spaces (agency, startup, events, gtm, product, writer, email-check) or copies one into `.tamari/spaces/` and adds it to `spaces.json`. Never overwrites a folder; `--vault` also copies the starter notes. With `--community` it lists or copies a space from `community/` instead (`tamari template add email-checker --community`) |
 | `tamari docker init` | Writes the `Dockerfile` and `.dockerignore` into an existing twin, whatever its runtime. Never overwrites |
 | `tamari vercel prepare [--build]` | `runtime: vercel` only. Makes `.tamari/vercel` (the pinned shell with the org's spaces copied in) ready to deploy. `--build` also installs and builds it, which is what CI runs first and what to run on a Mac to try the path |
-| `tamari provision --slug <s> --owner-email <e> [--target local\|hosted] …` | Sets up a new twin's database, accounts and hosting in one go. See "tamari provision" below |
+| `tamari provision --slug <s> --owner-email <e> [--target local\|hosted] …` | Sets up a new twin's database, accounts and hosting in one go. See "tamari provision" below. `--target hosted` is untested |
 
 Admins and owners also see a newer release in the app: "Update to vX.Y.Z" in the sidebar (server/shell-update.ts
 looks for the shell repo's newest tag every six hours: with git on a Mac install, like `tamari update`,
@@ -142,6 +148,9 @@ A new hosted Supabase project also needs, once: the `miso` and `app` schemas add
 `tamari provision` does both, and the rest of a new twin's setup.
 
 ## tamari provision
+
+**The hosted target is untested**: it has run only against a fake of the Supabase and Vercel APIs,
+never against the real ones ([What is tested](#what-is-tested)). The local target has run for real.
 
 One command for a new org's twin, in place of the manual steps in this file: the Supabase project,
 the shell's migrations, the API and auth settings, the service accounts, **the owner's account**, an

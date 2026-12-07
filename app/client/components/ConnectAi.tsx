@@ -4,7 +4,7 @@
 // a vault note, which a person reviews, and a token made with "May change data" also adds and
 // changes shared records as this member. "Copy setup prompt" makes a token and a
 // prompt to paste into a coding agent in one click; the banner (ConnectAgentBanner) leads here.
-import { IconCopy, IconTerminal2, IconTrash } from '@tabler/icons-react'
+import { IconCheck, IconCopy, IconTerminal2, IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { APP_NAME, mcpServerName } from '../../lib/brand'
@@ -27,27 +27,39 @@ const changes = (token: { editsSpaces: boolean; editsData: boolean }) => [token.
 
 const KEY = ['ai-tokens'] as const
 const connected = (list?: AiTokenList) => !list?.available || list.tokens.some(t => t.lastUsedAt)
-// `watch`: asked again every 15 s and on focus until a token is used (the banner), so connecting shows without a reload.
-export const useAiTokens = (watch = false) =>
+// `watch`: asked again every 15 s and on focus until a token is used (the banner), so connecting shows
+// without a reload. `tokenId`: until that token is used (the setup dialog), whatever the others did.
+export const useAiTokens = (watch = false, tokenId?: string) =>
   useQuery({
     queryKey: KEY,
     queryFn: () => api<AiTokenList>('/api/ai-tokens'),
-    ...(watch ? { refetchOnWindowFocus: true, refetchInterval: (q: { state: { data?: AiTokenList } }) => (connected(q.state.data) ? false : 15_000) } : {})
+    ...(watch
+      ? {
+          refetchOnWindowFocus: 'always' as const,
+          refetchInterval: (q: { state: { data?: AiTokenList } }) =>
+            (tokenId ? q.state.data?.tokens.some(t => t.id === tokenId && t.lastUsedAt) : connected(q.state.data)) ? false : 15_000
+        }
+      : {})
   })
 // The section's address, for the banner and links: /settings#connect-ai.
 export const CONNECT_AI_ID = 'connect-ai'
 
 const addCommand = (address: string, token: string) => `claude mcp add --transport http ${mcpServerName()} ${address} --header "Authorization: Bearer ${token}"`
 
-/** What the person pastes into their coding agent: what this is, the command, and the check. */
+/** What the person pastes into their coding agent: what this is, how to add the server, the check, and the offer to build. */
 export function setupPrompt(address: string, token: string): string {
+  const name = mcpServerName()
   return [
     `${APP_NAME} is my company's workspace app: spaces with views, widgets and shared records, which you can read and build over MCP.`,
-    `Connect to it by running this command:`,
+    '',
+    `1. Add its MCP server. If you are Claude Code, run this command:`,
     '',
     addCommand(address, token),
     '',
-    `Then ask me to restart you or run /mcp, so the ${mcpServerName()} tools load. Call the ${mcpServerName()} whoami tool and tell me the result.`
+    `If you are another agent (Codex, Cursor, …), add an MCP server named ${name} to your own MCP settings instead: HTTP transport, address ${address}, header "Authorization: Bearer ${token}".`,
+    `2. If the ${name} tools haven't loaded, ask me to restart you or run /mcp, and go on when I say it's done.`,
+    `3. Call the ${name} whoami tool. Tell me who I'm connected as, my role and the spaces I can see, then say "MCP is set up successfully".`,
+    `4. Offer to build my first space: ask what I want to keep track of, then build it with the ${name} create_space tool. If you don't have that tool, tell me this ${APP_NAME} can't change spaces over MCP and show me what you can read instead.`
   ].join('\n')
 }
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -62,7 +74,8 @@ function copy(text: string, what: string) {
 function Copyable({ text, what, label }: { text: string; what: string; label: string }) {
   return (
     <div className="flex items-start gap-2">
-      <code aria-label={label} className="min-w-0 flex-1 rounded-md border bg-muted/50 px-2.5 py-1.5 font-mono text-xs break-all whitespace-pre-wrap select-all">
+      {/* The setup prompt is long: it scrolls in its box, so the dialog fits a phone. */}
+      <code aria-label={label} className="max-h-[40vh] min-w-0 flex-1 overflow-y-auto rounded-md border bg-muted/50 px-2.5 py-1.5 font-mono text-xs break-all whitespace-pre-wrap select-all">
         {text}
       </code>
       <Button type="button" variant="outline" size="icon-sm" aria-label={`Copy ${what.toLowerCase()}`} title="Copy" onClick={() => copy(text, what)}>
@@ -82,7 +95,7 @@ function Step({ title, children }: { title: string; children: React.ReactNode })
 }
 
 // The token and prompt from "Copy setup prompt": shown in this dialog only, never again once it closes.
-function SetupDialog({ token, address, onClose }: { token: string; address: string; onClose: () => void }) {
+function SetupDialog({ token, address, used, onClose }: { token: string; address: string; used: boolean; onClose: () => void }) {
   const [tab, setTab] = useState<'claude' | 'other'>('claude')
   const prompt = setupPrompt(address, token)
   // Copied on open, as the button promised; the Copy buttons are there if the browser refused.
@@ -124,7 +137,9 @@ function SetupDialog({ token, address, onClose }: { token: string; address: stri
         {tab === 'claude' ? (
           <div className="flex flex-col gap-1.5">
             <Copyable text={prompt} what="Prompt" label="Prompt for Claude Code" />
-            <p className="text-xs text-muted-foreground">Paste it into Claude Code. It adds {APP_NAME}, then checks the connection once you restart it or run /mcp.</p>
+            <p className="text-xs text-muted-foreground">
+              Paste it into Claude Code. It adds {APP_NAME}, checks the connection once you restart it or run /mcp, and offers to build your first space.
+            </p>
           </div>
         ) : (
           <div className="flex flex-col gap-3">
@@ -143,7 +158,17 @@ function SetupDialog({ token, address, onClose }: { token: string; address: stri
             </div>
           </div>
         )}
-        <DialogFooter>
+        <DialogFooter className="sm:items-center">
+          <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground sm:mr-auto">
+            {used ? (
+              <>
+                <IconCheck size={14} stroke={1.75} className="shrink-0 text-success" />
+                Connected: your agent has used this token.
+              </>
+            ) : (
+              'Waiting for your agent to connect. This updates by itself.'
+            )}
+          </p>
           <Button onClick={onClose}>Done</Button>
         </DialogFooter>
       </DialogContent>
@@ -153,12 +178,14 @@ function SetupDialog({ token, address, onClose }: { token: string; address: stri
 
 export function ConnectAi() {
   const qc = useQueryClient()
-  const list = useAiTokens()
+  // The token and prompt of "Copy setup prompt", while its dialog is open.
+  const [setup, setSetup] = useState<{ id: string; token: string } | null>(null)
+  const list = useAiTokens(true, setup?.id)
+  const used = list.data?.tokens.find(t => t.lastUsedAt)
   // Opened from the banner (/settings#connect-ai): bring the section into view.
   useEffect(() => {
     if (window.location.hash === `#${CONNECT_AI_ID}`) document.getElementById(CONNECT_AI_ID)?.scrollIntoView({ block: 'start' })
   }, [])
-  const [setup, setSetup] = useState<string | null>(null)
   const [name, setName] = useState('')
   // "May change spaces": every member. A member's tool changes only their own drafts; an admin's or
   // owner's changes any space (server/mcp-space-tools.ts checks the role again on every change).
@@ -192,7 +219,7 @@ export function ConnectAi() {
         body: { name: `Coding agent, ${day(new Date().toISOString())}`, editsSpaces: canEdit && list.data?.editsAvailable !== false }
       }),
     onSuccess: token => {
-      setSetup(token.token)
+      setSetup({ id: token.id, token: token.token })
       void qc.invalidateQueries({ queryKey: KEY })
     },
     onError: error => toast(error.message, 'error')
@@ -225,18 +252,39 @@ export function ConnectAi() {
       </div>
 
       {list.data?.available && (
-        <div className="flex flex-col items-start gap-2 rounded-md border border-primary/40 bg-primary/5 p-3">
-          <p className="text-sm">
-            <span className="font-medium">Set up your coding agent in one paste.</span>{' '}
-            <span className="text-muted-foreground">This makes a token for it and copies a prompt that connects it and checks the connection.</span>
-          </p>
-          <Button size="sm" onClick={() => makeSetup.mutate()} disabled={makeSetup.isPending}>
+        <div className={cn('flex flex-col items-start gap-2 rounded-md border p-3', !used && 'border-primary/40 bg-primary/5')}>
+          {used ? (
+            <p className="flex items-start gap-1.5 text-sm">
+              <IconCheck size={16} stroke={1.75} className="mt-0.5 shrink-0 text-success" />
+              <span>
+                <span className="font-medium">Your coding agent is connected.</span>{' '}
+                <span className="text-muted-foreground">
+Ask it to build a space, or set up another agent. Each token below says when it was last used.
+                </span>
+              </span>
+            </p>
+          ) : (
+            <p className="text-sm">
+              <span className="font-medium">Set up your coding agent in one paste.</span>{' '}
+              <span className="text-muted-foreground">
+                This makes a token for it and copies a prompt that connects it, checks the connection and offers to build your first space.
+              </span>
+            </p>
+          )}
+          <Button size="sm" variant={used ? 'outline' : 'default'} onClick={() => makeSetup.mutate()} disabled={makeSetup.isPending}>
             <IconTerminal2 stroke={1.75} />
-            {makeSetup.isPending ? 'Making a token…' : 'Copy setup prompt'}
+            {makeSetup.isPending ? 'Making a token…' : used ? 'Set up another agent' : 'Copy setup prompt'}
           </Button>
         </div>
       )}
-      {setup && <SetupDialog token={setup} address={address} onClose={() => setSetup(null)} />}
+      {setup && (
+        <SetupDialog
+          token={setup.token}
+          address={address}
+          used={!!list.data?.tokens.some(t => t.id === setup.id && t.lastUsedAt)}
+          onClose={() => setSetup(null)}
+        />
+      )}
 
       <div className="flex flex-col gap-1.5">
         <span className="text-sm text-muted-foreground">Address</span>

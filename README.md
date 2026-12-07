@@ -1,12 +1,38 @@
 # Tamari
 
-Tamari is a workspace app for a team. It has a shell (sidebar, tabs, dashboards, sign-in,
-members) and spaces. You add a space for each area of your work. A space has pages (views),
-dashboard cards (widgets) and server code that reads your data.
+Tamari is a workspace app where a team's own coding agents build the team's internal tools, and
+an admin approves a member's change in the app before it goes live.
 
-Tamari runs on your own machine or server, with its own database (Supabase), in Docker.
+- **A tool is a space.** A space is a folder with pages (views), dashboard cards (widgets) and
+  server functions that read your data. Tamari's shell gives every space the sidebar, tabs,
+  dashboards, sign-in and members.
+- **Your agent builds it.** Tamari is an MCP server. A member connects Claude Code, or another tool
+  that speaks MCP over HTTP, with a token that carries their own role and access, and asks it for a
+  space or a change. Tamari keeps a change only when it builds.
+- **A member's change is a draft.** It shows in their own sidebar only. A change to a shared space
+  goes into their own copy of it, and they send it as a proposal. A draft's new server functions
+  don't run yet.
+- **An admin approves it in the app.** On the Proposals page an admin reads the change as text, then
+  approves or rejects it. Approving is one build and one commit. Admins and owners change spaces
+  directly.
 
-## Run it with Docker
+Tamari runs on your own machine or server, with its own database (Supabase), in Docker. Building
+spaces over MCP, drafts and proposals are part of that Docker install. The details are in
+[Connect your AI](docs/spaces.md#connect-your-ai).
+
+## Try it
+
+There are two ways to run Tamari:
+
+- **Alone, on a Mac: Tamari Desktop.** A Mac app that runs Tamari on a folder you pick, with no
+  database to set up.
+  <!-- DESKTOP-DOWNLOAD: when Tamari Desktop has a download, put its link here, in place of the next sentence. -->
+  There is no download yet. Until there is, run the Docker install below on your own machine: its
+  default address is `http://localhost:13390`.
+- **With a team: Docker Compose.** Tamari and its own database on one machine, yours or a server.
+  The rest of this section is that install.
+
+### Run it with Docker
 
 You need Docker with Docker Compose v2, `git` and `openssl`. Give Docker at least 2 GB of memory.
 
@@ -35,7 +61,7 @@ and what to do when something is wrong.
 
 ## Build a space
 
-A new install has one space, **Tamari**, with the page **How Tamari works**. A space is a folder
+A new install has one space, **Tamari**, with the page **How Tamari works**. A new Docker Compose install also starts with three starter spaces: Clients, Pipeline and Roadmap. A space is a folder
 with views, widgets and server functions in `.tamari/`. You can build one three ways:
 
 - **With your AI tool.** On a Docker install, connect Claude Code or another MCP tool to Tamari
@@ -66,11 +92,14 @@ http://127.0.0.1:54324.
 
 Before you send a change, run `bun run typecheck`, `bun run test` and `bun run build`.
 
-## Run it for an organisation
+## Existing org repos
 
-An organisation can also keep its spaces in its own repo and install a tagged release of Tamari
-into it with the `tamari` command (`tamari init`, `tamari install`, `tamari update`). See
-[docs/org-repos.md](docs/org-repos.md).
+Before the Docker install, an organisation ran Tamari from its own repo: a tagged release installed
+with the `tamari` command (`tamari init`, `tamari install`, `tamari update`), deployed to Vercel or
+a container host. Teams that run Tamari this way keep doing so, and
+[docs/org-repos.md](docs/org-repos.md) stays their reference. A new team starts with Docker
+instead. `tamari provision --target hosted`, which sets up a hosted Supabase and Vercel project for
+an org repo, is untested: it has run only against a fake of the two APIs, never against the real ones.
 
 ## Names
 

@@ -2,7 +2,8 @@
 // made from, for admins and owners (Sidebar.tsx, UpdateRow). On a Mac install (`tamari install`,
 // runtime: local) the app's own server can run `tamari update` for them: it lives in
 // <org>/.tamari/shell, so it knows the org. On Vercel or in a container the pin moves in the org
-// repo, so the notice only says so.
+// repo, so the notice only says so. Tamari Desktop's shell is sealed in the signed app, so there the
+// newest release is the newest download (a GitHub Release with a DMG) and a click opens its page.
 import { spawn } from 'node:child_process'
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -11,6 +12,7 @@ import { gitAuthArgs, repoUrl, sortTags, updateFailedFile } from '../../cli/shel
 import type { ShellUpdate } from '../lib/types'
 
 export const DEFAULT_SHELL = 'tamari-studio/tamari'
+export const DESKTOP_DOWNLOAD = `https://github.com/${DEFAULT_SHELL}/releases/latest`
 const TAGS_TTL_MS = 6 * 60 * 60 * 1000
 
 /** The org a Mac install's shell belongs to: the shell runs from <org>/.tamari/shell (or .miso/shell). */
@@ -50,6 +52,22 @@ export async function newestTag(repo: string, fetcher: typeof fetch = fetch): Pr
   }
 }
 
+/** The tag of the newest GitHub Release that carries a DMG (Tamari Desktop's download), or null. */
+export async function newestDownload(repo: string, fetcher: typeof fetch = fetch): Promise<string | null> {
+  try {
+    const res = await fetcher(`https://api.github.com/repos/${repo}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'tamari-shell' },
+      signal: AbortSignal.timeout(5000)
+    })
+    if (!res.ok) return null
+    const release = (await res.json()) as { tag_name?: unknown; assets?: { name?: unknown }[] }
+    const dmg = Array.isArray(release.assets) && release.assets.some(a => typeof a.name === 'string' && a.name.endsWith('.dmg'))
+    return dmg && typeof release.tag_name === 'string' ? release.tag_name : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * The newest release tag the way `tamari update` sees it (git ls-remote, with TAMARI_SHELL_TOKEN
  * when set), for a Mac install: a private or local shell repo works too. Null when git can't reach it.
@@ -71,10 +89,18 @@ export async function gitNewestTag(repo: string): Promise<string | null> {
   }
 }
 
-export function createShellUpdates(options: { current: string | null; shellRoot?: string; newest?: (repo: string) => Promise<string | null>; run?: (install: NonNullable<ReturnType<typeof macInstall>>, shellRoot: string) => Promise<boolean> }) {
-  const install = macInstall(options.shellRoot)
+export function createShellUpdates(options: {
+  current: string | null
+  shellRoot?: string
+  newest?: (repo: string) => Promise<string | null>
+  run?: (install: NonNullable<ReturnType<typeof macInstall>>, shellRoot: string) => Promise<boolean>
+  /** This server runs inside Tamari Desktop (server/desktop.ts). */
+  desktop?: boolean
+  open?: (url: string) => void
+}) {
+  const install = options.desktop ? null : macInstall(options.shellRoot)
   const repo = install?.shell ?? DEFAULT_SHELL
-  const newest = options.newest ?? (install ? gitNewestTag : (r: string) => newestTag(r))
+  const newest = options.newest ?? (options.desktop ? (r: string) => newestDownload(r) : install ? gitNewestTag : (r: string) => newestTag(r))
   let cached: { at: number; tag: Promise<string | null> } | null = null
   let running = false
   let failed = false
@@ -91,10 +117,15 @@ export function createShellUpdates(options: { current: string | null; shellRoot?
       // A build that isn't a release (a dev checkout) has nothing to compare, so GitHub isn't asked.
       const tag = options.current ? await latest() : null
       const available = newer(tag, options.current)
-      return { current: options.current, latest: tag, available, canRun: !!install, running, failed: failed || (!!marker && existsSync(marker)) }
+      return { current: options.current, latest: tag, available, canRun: !!install, running, failed: failed || (!!marker && existsSync(marker)), download: options.desktop ? DESKTOP_DOWNLOAD : null }
     },
-    /** Starts `tamari update`; false when this server can't, or nothing is newer, or it already runs. */
+    /** Starts `tamari update`, or in Tamari Desktop opens the download page; false when this server can't, or nothing is newer, or it already runs. */
     async start(): Promise<boolean> {
+      if (options.desktop) {
+        if (!newer(await latest(), options.current)) return false
+        ;(options.open ?? openInBrowser)(DESKTOP_DOWNLOAD)
+        return true
+      }
       if (!install || !options.shellRoot || running || !newer(await latest(), options.current)) return false
       running = true
       failed = false
@@ -107,6 +138,11 @@ export function createShellUpdates(options: { current: string | null; shellRoot?
       return true
     }
   }
+}
+
+// This server runs on the person's own Mac, and the page can't open another site itself.
+function openInBrowser(url: string): void {
+  spawn('/usr/bin/open', [url], { stdio: 'ignore' }).on('error', () => {})
 }
 
 /**

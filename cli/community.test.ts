@@ -116,8 +116,8 @@ describe('the community spaces', () => {
     }
   })
 
-  test('there are 8 working spaces and 8 blueprints', () => {
-    expect(names.filter(name => !isBlueprint(name))).toEqual(['cascader', 'data-grid', 'email-checker', 'event-calendar', 'filter-builder', 'gantt', 'newsletter', 'pr-writer'])
+  test('there are 9 working spaces and 8 blueprints', () => {
+    expect(names.filter(name => !isBlueprint(name))).toEqual(['cascader', 'data-grid', 'email-checker', 'event-calendar', 'filter-builder', 'gantt', 'newsletter', 'pr-writer', 'viewer'])
     expect(names.filter(isBlueprint)).toEqual(['budget', 'floorplan', 'funding', 'handbook', 'kpi-board', 'my-day', 'outreach', 'roadmap'])
   })
 

@@ -306,6 +306,8 @@ export type ShellUpdate = {
   running: boolean
   // The last run here ended without the new shell (`tamari update` put the old one back).
   failed: boolean
+  // Tamari Desktop: the page with the new app to download. Null anywhere else.
+  download: string | null
 }
 
 export type ClientConfig = {

@@ -4,6 +4,7 @@
 // `bun run start` (serve the last build as is). Bun loads .env from the repo root.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { FRAME_DIR, FRAME_HEADERS } from './lib/draft-frame'
 import { localSwitch } from './server/local'
 import { publicSupabaseUrl } from './server/supabase'
 import { staticFile } from './static-file'
@@ -75,6 +76,11 @@ const server = Bun.serve({
     const { pathname } = new URL(req.url)
     if (pathname.startsWith('/api/')) return app.fetch(req)
     const file = staticFile(DIST, pathname)
+    // A draft's sandbox frame gets its own policy, not the app's (lib/draft-frame.ts).
+    if (file && pathname.startsWith(`/${FRAME_DIR}/`)) {
+      for (const [key, value] of Object.entries(FRAME_HEADERS)) file.headers.set(key, value)
+      return file
+    }
     if (file) return secure(file)
     // A file of another build (a page older than the deploy asking for its view): a 404 the
     // stale-build check recognises, as on Vercel (vercel.json), not index.html as JavaScript.

@@ -443,11 +443,11 @@ export const TOOLS: Tool[] = [
     name: 'whoami',
     title: 'Who am I',
     description:
-      `Checks the connection: who this token signs in as, their company, and the spaces they can see in ${APP_NAME}. Call it first to confirm the connection works.`,
+      `Checks the connection: who this token signs in as, their role (tier), their company, and the spaces they can see in ${APP_NAME}. Call it first to confirm the connection works.`,
     input: {},
     run: async ctx => {
       const [company, spaces] = await Promise.all([ctx.data.company(), visibleSpaces(ctx)])
-      return { name: ctx.user.name, email: ctx.user.email, company, spaces: spaces.map(s => ({ name: s.name, slug: s.slug })) }
+      return { name: ctx.user.name, email: ctx.user.email, tier: ctx.user.tier, company, spaces: spaces.map(s => ({ name: s.name, slug: s.slug })) }
     }
   }),
   tool({

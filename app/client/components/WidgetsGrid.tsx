@@ -36,8 +36,11 @@ function follow(move: (event: globalThis.PointerEvent) => void, done: (event: gl
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', end)
     window.removeEventListener('pointercancel', end)
+    document.documentElement.removeAttribute('data-following')
     done(event, event.type === 'pointerup')
   }
+  // A draft widget's frame (DraftFrame.tsx) would take the pointer while it passes over it.
+  document.documentElement.setAttribute('data-following', '')
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', end)
   window.addEventListener('pointercancel', end)

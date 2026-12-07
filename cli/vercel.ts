@@ -145,8 +145,10 @@ type VercelJson = {
 }
 
 // The shell's vercel.json header rules: the app's own, and the sandbox one for a space's public
-// functions (app/csp.test.ts).
-export const APP_HEADER_SOURCE = '/((?!api/public/).*)'
+// functions (app/csp.test.ts). The app's rule also leaves out a draft's sandbox frame
+// (app/lib/draft-frame.ts); a shell from before that has the rule without it.
+export const APP_HEADER_SOURCE = '/((?!api/public/|draft-frame/).*)'
+const APP_HEADER_SOURCES = [APP_HEADER_SOURCE, '/((?!api/public/).*)']
 export const PUBLIC_HEADER_SOURCE = '/api/public/(.*)'
 
 /**
@@ -212,9 +214,9 @@ export function applyHosting(json: VercelJson, hosting: Hosting): VercelJson {
     out.rewrites = [...own, ...(out.rewrites ?? [])]
     const headers = out.headers ?? []
     const sandbox = headers.find(h => h.source === PUBLIC_HEADER_SOURCE)
-    const app = headers.find(h => h.source === APP_HEADER_SOURCE)
+    const app = headers.find(h => APP_HEADER_SOURCES.includes(h.source))
     if (!sandbox || !app) throw new Error(`hosting.rewrites: this shell's vercel.json has no \`${PUBLIC_HEADER_SOURCE}\` and \`${APP_HEADER_SOURCE}\` header rules, so a rewritten address would get the app's policy. Use a shell release with public functions.`)
-    app.source = `/((?!${['api/public/', ...hosting.rewrites.map(r => `${sourcePattern(r.source)}$`)].join('|')}).*)`
+    app.source = app.source.replace(/\)\.\*\)$/, `${hosting.rewrites.map(r => `|${sourcePattern(r.source)}$`).join('')}).*)`)
     out.headers = [...headers, ...hosting.rewrites.map(r => ({ source: r.source, headers: structuredClone(sandbox.headers) }))]
   }
   return out

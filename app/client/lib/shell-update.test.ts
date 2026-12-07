@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { ShellUpdate } from '../../lib/types'
 import { updateProgress } from './shell-update'
 
-const status = (over: Partial<ShellUpdate>): ShellUpdate => ({ current: 'v1.1.0', latest: 'v1.2.0', available: true, canRun: true, running: false, failed: false, ...over })
+const status = (over: Partial<ShellUpdate>): ShellUpdate => ({ current: 'v1.1.0', latest: 'v1.2.0', available: true, canRun: true, running: false, failed: false, download: null, ...over })
 
 describe('update progress', () => {
   test('a server that is restarting, or still running the update, means wait', () => {

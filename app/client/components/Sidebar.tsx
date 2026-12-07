@@ -366,7 +366,7 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
           )}
         </nav>
         <div className="mx-2 my-1.5 border-t" />
-        {canManageMembers && !noDatabase && <UpdateRow collapsed={collapsed} />}
+        {(desktop || (canManageMembers && !noDatabase)) && <UpdateRow collapsed={collapsed} />}
         <NavRow active={false} onClick={startTour} icon={<IconCompass size={16} stroke={1.75} className="mx-0.5" />} label="Take the tour" collapsed={collapsed} tour="tour" />
         {!noDatabase && (
           <NavRow active={feedbackOpen} onClick={() => setFeedbackOpen(true)} icon={<IconMessageReport size={16} stroke={1.75} className="mx-0.5" />} label="Feedback" collapsed={collapsed} tour="feedback" />
@@ -432,8 +432,8 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
 const UPDATE_GIVE_UP_MS = 10 * 60_000
 
 // "Update to vX.Y.Z" for admins and owners when a newer shell release is out (server/shell-update.ts).
-// On a Mac install it runs `tamari update` and reloads once the new shell answers; elsewhere it says
-// where the update happens.
+// On a Mac install it runs `tamari update` and reloads once the new shell answers; in Tamari Desktop
+// (everyone sees it there) it opens the page with the new app; elsewhere it says where the update happens.
 function UpdateRow({ collapsed }: { collapsed: boolean }) {
   const [started, setStarted] = useState<{ from: string | null; at: number } | null>(null)
   const [confirm, dialog] = useConfirm()
@@ -463,6 +463,14 @@ function UpdateRow({ collapsed }: { collapsed: boolean }) {
   const label = started ? `Updating to ${data?.latest ?? 'the new version'}…` : `Update to ${data!.latest}`
   const run = async () => {
     if (started || !data) return
+    if (data.download) {
+      // The server opens the page: Tamari Desktop's window opens no other site.
+      api<ShellUpdate>('/api/shell-update', { method: 'POST' }).then(
+        () => toast(`${APP_NAME} ${data.latest} is out. Its download page opened in your browser: put the new app in Applications, over this one.`),
+        () => toast(`${APP_NAME} ${data.latest} is out. Download it from ${data.download}`)
+      )
+      return
+    }
     if (!data.canRun) {
       toast(`${APP_NAME} ${data.latest} is out. This install updates from its org repo: run \`tamari update\` there and push the new pin.`)
       return

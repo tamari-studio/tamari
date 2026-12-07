@@ -72,7 +72,7 @@ import { parseOrgName } from './org-name'
 import { APP_NAME } from '../lib/brand'
 import { mayMakeTeam, NAME_MAX, needsWelcome, parseWelcome, selectableDepartments, supabaseWelcomeStore, type WelcomeStore } from './welcome'
 import { addSamples, parseSamples, sampleImage, sampleSpaces, type SamplesOptions } from './samples'
-import { registerDesktopRoutes } from './desktop'
+import { desktopSidecar, registerDesktopRoutes } from './desktop'
 import { createLocal, isLocalOwner, type LocalMode } from './local'
 import { createShellUpdates } from './shell-update'
 import { registerTableRoutes, supabaseTablesStore, type TablesStore } from './tables'
@@ -86,6 +86,8 @@ export type AppOptions = {
   functions?: SpaceFunctions
   publicModules?: ServerModules
   cronModules?: ServerModules
+  // Each draft view's and widget's own bundle, by `<kind>:<folder>/<name>` (app/build.ts, buildDrafts).
+  draftApplets?: Record<string, () => Promise<{ default: { code: string; css: string } }>>
   // Test seam; the deployment's CRON_SECRET otherwise.
   cronSecret?: () => string | undefined
   commit: string | null
@@ -371,14 +373,16 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   })
 
   // A newer shell release, for admins and owners; on a Mac install they can start `tamari update` here.
-  const shellUpdates = options.shellUpdates ?? createShellUpdates({ current: options.shellVersion ?? null, shellRoot: options.root })
+  // In Tamari Desktop the app is each person's own, so everyone hears of a new one.
+  const ownApp = !!desktopSidecar()
+  const shellUpdates = options.shellUpdates ?? createShellUpdates({ current: options.shellVersion ?? null, shellRoot: options.root, desktop: ownApp })
   const UPDATE_ADMIN = 'Only admins and owners update Tamari.'
   app.get('/api/shell-update', async c => {
-    guardAdmin(c.get('user'), UPDATE_ADMIN)
+    if (!ownApp) guardAdmin(c.get('user'), UPDATE_ADMIN)
     return c.json(await shellUpdates.status(), 200, { 'Cache-Control': 'private, no-store' })
   })
   app.post('/api/shell-update', async c => {
-    guardAdmin(c.get('user'), UPDATE_ADMIN)
+    if (!ownApp) guardAdmin(c.get('user'), UPDATE_ADMIN)
     if (!(await shellUpdates.start())) return c.json({ error: "Tamari can't update itself here, or it is already up to date or updating." }, 409)
     return c.json(await shellUpdates.status(), 202)
   })
@@ -1269,6 +1273,17 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     const codeSpaceId = catalog.spaces.find(s => s.folder === folder && !s.draft)?.id ?? null
     const text = await callServerFunction({ modules, folder, moduleKey, fn, spaceId, body: await c.req.text(), caller: user, origin: 'member', codeSpaceId })
     return c.body(text, 200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+  })
+
+  // --- A draft's view or widget code ------------------------------------------------
+
+  // The shell fetches it as the person looking and hands it to a sandboxed frame
+  // (client/components/DraftFrame.tsx), so a draft's code is read only by who may see the draft.
+  app.get('/api/draft-applets/:kind/:folder/:name', async c => {
+    const { kind, folder, name } = c.req.param()
+    const load = options.draftApplets?.[`${kind}:${folder}/${name}`]
+    if (!load || (await hiddenOf(c.get('user'))).folders.has(folder)) return c.json({ error: 'Not found' }, 404)
+    return c.json((await load()).default, 200, { 'Cache-Control': 'private, no-store' })
   })
 
   // --- Workspace media (fileUrl) --------------------------------------------------

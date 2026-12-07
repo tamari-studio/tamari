@@ -11,7 +11,8 @@ import type { Subprocess } from 'bun'
 import { buildErrors, REBUILD_REQUEST, writeBuildStatus } from '../app/server/build-status'
 import { changeLock } from '../app/server/space-files'
 import { syncSpacePackages } from '../app/server/space-packages'
-import { addSeed, addSeedRecords, commit, ignoreInstalls, initRepo, markSeedRecordsPending, updateShipped } from '../app/server/spaces-volume'
+import { addStarters } from '../app/server/samples'
+import { addSeed, addSeedRecords, commit, ignoreInstalls, initRepo, markSeedRecordsPending, SEED, updateShipped } from '../app/server/spaces-volume'
 import { requiredEnv, vaultClient } from '../app/server/supabase'
 import { rebuildOnChange, watchSources } from '../app/watch'
 import { serviceAccounts, setupClients } from '../scripts/supabase-setup'
@@ -82,6 +83,8 @@ function prepareSpaces(): void {
   const dir = join(ROOT, 'workspaces')
   try {
     const first = !existsSync(join(dir, '.git'))
+    // No spaces.json either: a volume nobody has used, not one from before the spaces had git.
+    const bare = first && !existsSync(join(dir, 'spaces.json'))
     // A change lock left by a server that died mid-change: nothing can be changing while the
     // container starts. Its files may be half written; they show as uncommitted, and the next change
     // to the same file is refused with what to do.
@@ -91,6 +94,8 @@ function prepareSpaces(): void {
     const paths = [...updateShipped(dir), ...(ignoreInstalls(dir) ? ['.gitignore'] : [])]
     const seeded = first ? addSeed(dir) : []
     if (seeded.length) console.log(`tamari: spaces: added the seed's ${seeded.join(', ')}`)
+    // A new install without a sample repo's seed starts with the starter spaces. Never an existing volume.
+    else if (bare && !existsSync(SEED)) console.log(`tamari: spaces: added the starters ${addStarters(dir).join(', ')}`)
     const message = first ? 'Spaces as installed' : `Shell update ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`
     if (commit(dir, message, first ? ['.'] : paths)) console.log(`tamari: spaces: committed "${message}"`)
   } catch (err) {

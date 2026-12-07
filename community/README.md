@@ -40,6 +40,10 @@ yours to change.
 - `newsletter`: reads news feeds, rates the articles and drafts posts for you to approve. Needs the
   setting `NEWSLETTER_ANTHROPIC_KEY` and your feeds in `views/_sources.ts`; describe your channel in
   `views/_channel.ts`.
+- `viewer`: open a Word, Excel or PowerPoint file (.docx, .xlsx, .pptx) and read it in place, as
+  pages, a table per sheet or slides with a slideshow. The file is read in the browser; nothing is
+  uploaded or stored. A preview: the layout can differ from Office, and sheets show no fonts or
+  borders.
 - `gantt`: plan a project on a timeline, with phases, progress and dependencies you drag and
   resize. A sample launch plan.
 - `data-grid`: a table that sorts, pages and resizes columns. Sample contacts.
@@ -53,7 +57,7 @@ in each space's `ui/reui/LICENSE`), installed with `shadcn add @reui/<name>` wit
 copied into the space's `ui/`. Their sample data is in the view's `_` files: replace it with your
 own rows and keep the component as it is.
 
-`pr-writer`, `newsletter`, `gantt`, `data-grid`, `event-calendar` and `filter-builder` have packages
+`pr-writer`, `newsletter`, `viewer`, `gantt`, `data-grid`, `event-calendar` and `filter-builder` have packages
 of their own. Tamari installs them when it builds the space; to run their tests, run `bun install` in their `.tamari/` folder first.
 
 ## Blueprints: your agent builds them

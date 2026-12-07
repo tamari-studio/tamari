@@ -19,7 +19,9 @@
     "./data-grid/.tamari/**/*.ts",
     "./data-grid/.tamari/**/*.tsx",
     "./filter-builder/.tamari/**/*.ts",
-    "./filter-builder/.tamari/**/*.tsx"
+    "./filter-builder/.tamari/**/*.tsx",
+    "./viewer/.tamari/**/*.ts",
+    "./viewer/.tamari/**/*.tsx"
   ],
   "exclude": ["**/node_modules/**"]
 }

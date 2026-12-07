@@ -54,6 +54,15 @@ export function addSamples(types: string[], author: Author, { dir = SPACES_DIR, 
   })
 }
 
+/** The spaces a new install starts with, so it isn't bare: the three most general templates. */
+export const STARTERS = ['agency', 'gtm', 'product']
+
+/** Adds the starters to a new spaces volume (cli/selfhost.ts, before its first commit and build). Returns their folders. */
+export function addStarters(dir: string, templates = TEMPLATES_DIR): string[] {
+  const target = { kind: 'org' as const, root: dir, spacesDir: dir, file: join(dir, 'spaces.json') }
+  return STARTERS.map(type => addTemplate(type, target, { templates }).folder)
+}
+
 /** A template's picture: its path and type, or null when it has none. */
 export function sampleImage(type: string, templates = TEMPLATES_DIR): { path: string; contentType: string } | null {
   const t = listTemplates(templates).find(t => t.type === type)

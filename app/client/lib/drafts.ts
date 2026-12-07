@@ -1,7 +1,8 @@
 // A draft space (a member's own, built over MCP) runs code nobody has reviewed. The database lets
-// admins and owners see it, so they can review it, but opened by them it would run with their
-// session. So the sidebar, the tab search and the menu list a draft only for its author, and the
-// app opens someone else's draft only after an explicit step (components/DraftGate.tsx).
+// admins and owners see it, so they can review it. It runs in a sandboxed frame without their
+// session (components/DraftFrame.tsx), but it still draws what it likes inside the app. So the
+// sidebar, the tab search and the menu list a draft only for its author, and the app opens
+// someone else's draft only after an explicit step (components/DraftGate.tsx).
 import type { Catalog, Space } from '../../lib/types'
 
 /** Someone else's draft: the build's catalog says the space is a draft made by another person. */

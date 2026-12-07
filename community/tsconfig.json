@@ -8,5 +8,5 @@
     "rootDirs": [".."]
   },
   "include": ["./*/.tamari/**/*.ts", "./*/.tamari/**/*.tsx"],
-  "exclude": ["./pr-writer/**", "./newsletter/**", "./gantt/**", "./event-calendar/**", "./data-grid/**", "./filter-builder/**", "**/node_modules/**"]
+  "exclude": ["./pr-writer/**", "./newsletter/**", "./gantt/**", "./event-calendar/**", "./data-grid/**", "./filter-builder/**", "./viewer/**", "**/node_modules/**"]
 }

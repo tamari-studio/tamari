@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.3.0 (2026-12-07)
+
+What an org notices: a viewer space that opens Word, Excel and PowerPoint files in the browser, a
+clearer first run for connecting an AI tool, and draft spaces that run in a sandbox. No migrations,
+no steps for the org.
+
+- Viewer space (community): open .docx, .xlsx and .pptx files in the browser. Nothing is uploaded.
+- Connect your AI: the setup prompt confirms the connection and offers a first space, and the page
+  shows when a token is connected.
+- Drafts: a draft space's views and widgets run in a sandboxed frame, so draft code can't reach the
+  rest of the shell.
+- Compose install: a new, empty spaces volume starts with three starter spaces.
+- Tamari Desktop: About shows the release, and a notice links to a newer release when there is one.
+
 ## v1.2.1 (2026-12-04)
 
 What an org notices: admins and owners see "Update to vX.Y.Z" in the sidebar when a newer release

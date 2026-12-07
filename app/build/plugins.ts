@@ -320,9 +320,12 @@ export function rootResolverPlugin(
   }
 }
 
+// What stands in for RUNTIME and RPC in a draft's own bundle: messages to the shell, no session.
+export const DRAFT_FRAME = join(ROOT, 'app', 'client', 'runtime', 'draft-frame.tsx')
+
 // Browser-only: turn `.server` imports into RPC stubs and bind `tamari`/`miso`/`moi` to
-// the importing file's space.
-export function appletRuntimePlugin(): BunPlugin {
+// the importing file's space. `from` is the module both come from, when not the shell's own.
+export function appletRuntimePlugin(from?: string): BunPlugin {
   return {
     name: 'tamari-applet-runtime',
     setup(build) {
@@ -333,7 +336,7 @@ export function appletRuntimePlugin(): BunPlugin {
       build.onLoad({ filter: /.*/, namespace: 'tamari-runtime' }, args => ({
         loader: 'js',
         contents: [
-          `import { runtimeFor } from ${JSON.stringify(RUNTIME)};`,
+          `import { runtimeFor } from ${JSON.stringify(from ?? RUNTIME)};`,
           `const runtime = runtimeFor(${JSON.stringify(args.path)});`,
           `export const fileUrl = runtime.fileUrl;`,
           `export const apiFetch = runtime.apiFetch;`,
@@ -367,7 +370,7 @@ export function appletRuntimePlugin(): BunPlugin {
         return {
           loader: 'js',
           contents: [
-            `import { rpc } from ${JSON.stringify(RPC)};`,
+            `import { rpc } from ${JSON.stringify(from ?? RPC)};`,
             ...names.map(
               name =>
                 `export const ${name} = rpc(${JSON.stringify(space.folder)}, ${JSON.stringify(moduleKey)}, ${JSON.stringify(name)});`

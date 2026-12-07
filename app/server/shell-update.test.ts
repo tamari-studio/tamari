@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createShellUpdates, gitNewestTag, macInstall, newer, newestTag } from './shell-update'
+import { createShellUpdates, DESKTOP_DOWNLOAD, gitNewestTag, macInstall, newer, newestDownload, newestTag } from './shell-update'
 
 function org(runtime: string): { root: string; shell: string } {
   const root = mkdtempSync(join(tmpdir(), 'shell-update-'))
@@ -64,13 +64,38 @@ describe('shell updates', () => {
     try {
       const asked: string[] = []
       const updates = createShellUpdates({ current: 'v1.1.0', shellRoot: local.shell, newest: async repo => (asked.push(repo), 'v1.2.0'), run: async () => true })
-      expect(await updates.status()).toEqual({ current: 'v1.1.0', latest: 'v1.2.0', available: true, canRun: true, running: false, failed: false })
+      expect(await updates.status()).toEqual({ current: 'v1.1.0', latest: 'v1.2.0', available: true, canRun: true, running: false, failed: false, download: null })
       await updates.status()
       expect(asked).toEqual(['acme/tamari-fork'])
 
       const dev = createShellUpdates({ current: null, newest: async () => (asked.push('dev'), 'v1.2.0') })
       expect((await dev.status()).available).toBe(false)
       expect(asked).not.toContain('dev')
+    } finally {
+      rmSync(local.root, { recursive: true, force: true })
+    }
+  })
+
+  test('Tamari Desktop counts only a release with a DMG, never runs `tamari update`, and opens the download page', async () => {
+    const answer = (body: unknown, ok = true) => (async () => new Response(JSON.stringify(body), { status: ok ? 200 : 404 })) as unknown as typeof fetch
+    expect(await newestDownload('a/b', answer({ tag_name: 'v1.3.0', assets: [{ name: 'Tamari_1.3.0_aarch64.dmg' }] }))).toBe('v1.3.0')
+    expect(await newestDownload('a/b', answer({ tag_name: 'v1.3.0', assets: [] }))).toBeNull()
+    expect(await newestDownload('a/b', answer({ message: 'Not Found' }, false))).toBeNull()
+
+    // Also in a folder that is a Mac install's shell: the app's own shell is never updated in place.
+    const local = org('local')
+    try {
+      const opened: string[] = []
+      let runs = 0
+      const desktop = createShellUpdates({ current: 'v1.2.1', shellRoot: local.shell, desktop: true, newest: async () => 'v1.3.0', run: async () => (runs++, true), open: url => opened.push(url) })
+      expect(await desktop.status()).toMatchObject({ available: true, canRun: false, download: DESKTOP_DOWNLOAD })
+      expect(await desktop.start()).toBe(true)
+      expect(opened).toEqual(['https://github.com/tamari-studio/tamari/releases/latest'])
+      expect(runs).toBe(0)
+
+      const upToDate = createShellUpdates({ current: 'v1.3.0', desktop: true, newest: async () => 'v1.3.0', open: url => opened.push(url) })
+      expect(await upToDate.start()).toBe(false)
+      expect(opened).toHaveLength(1)
     } finally {
       rmSync(local.root, { recursive: true, force: true })
     }

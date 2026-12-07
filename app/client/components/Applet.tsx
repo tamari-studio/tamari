@@ -9,6 +9,7 @@ import { isStaleBuildError, reloadOnceForNewBuild } from '../lib/stale-build'
 import { hideApplet, showApplet } from '../runtime/session'
 import { Button } from '../ui/button'
 import { Skeleton } from '../ui/skeleton'
+import { DraftFrame } from './DraftFrame'
 import { APP_NAME } from '../../lib/brand'
 
 type LoadedAppletProps = { params?: Record<string, unknown> | null }
@@ -123,7 +124,10 @@ export function Applet({ kind, refId, name, spaceId, params, compact }: AppletPr
     return () => hideApplet(token)
   }, [token, spaceId, folder])
   // Someone else's draft runs nowhere but its own space, after DraftGate (lib/drafts.ts).
-  const access = appletAccess(folder, spaceId, useCatalog().data, useMe().data?.id)
+  const catalog = useCatalog().data
+  const meId = useMe().data?.id
+  const access = appletAccess(folder, spaceId, catalog, meId)
+  const draft = catalog?.spaces.find(s => s.folder === folder && s.draft)
   const url = access === 'run' ? manifest.data?.modules[`${kind}:${refId}`] : undefined
   const css = manifest.data?.moduleCss?.[`${kind}:${refId}`]
   const [state, setState] = useState<{ url: string; Component?: AppletComponent; error?: Error } | null>(null)
@@ -158,6 +162,20 @@ export function Applet({ kind, refId, name, spaceId, params, compact }: AppletPr
   }
   if (access === 'unknown') {
     return <AppletError compact={compact} noReload title={`${name} isn't available here`} message="It isn't part of a space you can see. Close this tab or pick another view." />
+  }
+  // A draft's code never runs in this page: it gets a sandboxed frame (DraftFrame.tsx).
+  if (draft && access === 'run') {
+    return (
+      <DraftFrame
+        kind={kind}
+        refId={refId}
+        name={name}
+        own={draft.createdBy === meId}
+        params={params ?? EMPTY_PARAMS}
+        compact={compact}
+        problem={(message, retry) => <AppletError compact={compact} noReload title={`${name} couldn't load`} message={message} onRetry={retry} />}
+      />
+    )
   }
   if (manifest.isError) {
     return <AppletError compact={compact} title={`${name} couldn't load`} message={manifest.error.message} />
