@@ -17,6 +17,7 @@ import type {
   MemberTier,
   RecordCollection,
   SharedRecord,
+  SamplesList,
   Space,
   SpaceDeletion,
   SpaceLayout,
@@ -60,7 +61,7 @@ import { registerMcp, toolContext, type McpOptions } from './mcp'
 import { searchRecords, supabaseToolData } from './mcp-tools'
 import { searchInput, workspaceSearch } from './search'
 import { registerProposalRoutes, type ProposalRouteOptions } from './proposal-routes'
-import { FileRefusal, hasSpacesVolume } from './space-files'
+import { FileRefusal, hasSpacesVolume, SPACES_DIR } from './space-files'
 import { callServerFunction, RpcError, type ServerModules } from './rpc'
 import { registerSpaceFunctionRoutes } from './space-functions'
 import { recordUsage, supabaseUsageStore, usageReport, type UsageStore } from './usage'
@@ -71,7 +72,7 @@ import { publicSupabaseUrl, publishableKey, userClient, vaultClient, type Db } f
 import { parseOrgName } from './org-name'
 import { APP_NAME } from '../lib/brand'
 import { mayMakeTeam, NAME_MAX, needsWelcome, parseWelcome, selectableDepartments, supabaseWelcomeStore, type WelcomeStore } from './welcome'
-import { addSamples, parseSamples, sampleImage, sampleSpaces, type SamplesOptions } from './samples'
+import { addSample, communityAllowed, parsePick, sampleImage, sampleSpaces, type SamplesOptions } from './samples'
 import { desktopSidecar, registerDesktopRoutes } from './desktop'
 import { createLocal, isLocalOwner, type LocalMode } from './local'
 import { createShellUpdates } from './shell-update'
@@ -330,8 +331,9 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   })
 
   // Public: a sample space's picture (server/samples.ts). It ships with the shell, and an <img> sends no token.
-  app.get('/api/samples/:type/image', c => {
-    const image = /^[a-z0-9][a-z0-9-]{0,39}$/.test(c.req.param('type')) ? sampleImage(c.req.param('type'), options.samples?.templates) : null
+  app.get('/api/samples/:source/:type/image', c => {
+    const source = c.req.param('source')
+    const image = (source === 'starter' || source === 'community') && /^[a-z0-9][a-z0-9-]{0,39}$/.test(c.req.param('type')) ? sampleImage(source, c.req.param('type'), options.samples) : null
     if (!image) return c.json({ error: 'No such picture.' }, 404)
     return new Response(Bun.file(image.path), { headers: { 'Content-Type': image.contentType, 'Cache-Control': 'public, max-age=3600' } })
   })
@@ -944,24 +946,35 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
 
   // --- Sample spaces --------------------------------------------------------------
 
-  // Starter templates an admin adds as the company's spaces (server/samples.ts). Off where the
-  // spaces aren't a volume: there a build can't take a new space, so the app never offers it.
-  const samplesOn = options.samples?.enabled ?? hasSpacesVolume()
+  // Starter and community spaces an admin adds as the company's spaces (server/samples.ts). On where
+  // a new space gets built: a spaces volume (Compose), or a server that app/dev.ts rebuilds on
+  // change (Tamari Desktop, `bun run dev`), which says so with TAMARI_REBUILDS, when the spaces
+  // folder holds its own spaces.json (Desktop does; a clone of the shell keeps it at its root). Never on Vercel.
+  const samplesOn = options.samples?.enabled ?? (hasSpacesVolume() || (process.env.TAMARI_REBUILDS === '1' && existsSync(join(SPACES_DIR, 'spaces.json'))))
   const SAMPLES_ADMIN = 'Only admins and owners can add sample spaces.'
 
   app.get('/api/samples', c => {
     guardAdmin(c.get('user'), SAMPLES_ADMIN)
-    return c.json({ available: samplesOn, spaces: samplesOn ? sampleSpaces(options.samples) : [] })
+    const list: SamplesList = { available: samplesOn, communityAllowed: samplesOn && communityAllowed(options.samples?.dir), spaces: samplesOn ? sampleSpaces(options.samples) : [] }
+    return c.json(list)
   })
 
   app.post('/api/samples', async c => {
     const user = c.get('user')
     guardAdmin(user, SAMPLES_ADMIN)
     if (!samplesOn) throw new ForbiddenError("This install can't add spaces from the app. Add them with `tamari template add`.")
-    const types = parseSamples(await c.req.json<unknown>().catch(() => null), sampleSpaces(options.samples))
-    const result = await addSamples(types, { name: user.name, email: user.email }, options.samples)
-    if (result.status === 'put back') return c.json({ error: `The sample spaces didn't build, so nothing was added. ${result.errors}`.slice(0, 2000) }, 409)
-    return c.json({ added: types })
+    const body = await c.req.json<unknown>().catch(() => null)
+    // Spaces without code live only in the database: their ids and addresses are taken too. None without one.
+    let taken: string[] = []
+    if (!local) {
+      const { data, error } = await (await vaultClient()).from('spaces').select('id, slug, previous_slugs')
+      if (error) fail(`reading spaces: ${error.message}`)
+      taken = ((data ?? []) as { id: string; slug: string; previous_slugs: string[] | null }[]).flatMap(r => [r.id, r.slug, ...(r.previous_slugs ?? [])])
+    }
+    const pick = parsePick(body, sampleSpaces(options.samples), { dir: options.samples?.dir, taken })
+    const result = await addSample(pick, { name: user.name, email: user.email }, options.samples)
+    if (result.status === 'put back') return c.json({ error: `${pick.name} didn't build, so it wasn't added. ${result.errors}`.slice(0, 2000) }, 409)
+    return c.json({ added: result.folder })
   })
 
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.4.0 (2026-12-07)
+
+What an org notices: templates can be added from inside the app, and Tamari Desktop opens any folder
+in seconds, without a database. No migrations, no steps for the org.
+
+- Browse templates: the starter and community spaces are listed in the app. A card shows what a
+  template does and adds a copy under a name and address you choose. The first community space asks
+  for a yes for the whole workspace.
+- Settings → Spaces: "From a template" next to Add space.
+- Tamari Desktop: "Open a folder…" opens any folder as a workspace of your files, with no setup form.
+- Tamari Desktop: a new workspace starts with no database instead of a local one in Docker, so it
+  opens in seconds. A workspace that already has its own Docker database still starts it. For
+  members, connectors and proposals, connect a hosted Supabase project under Connectors → Workspace
+  database.
+- Tamari Desktop: spaces that keep records work without a database. The records are kept on this
+  Mac.
+- Tamari Desktop: without a database the sidebar hides People & access and Usage.
+
 ## v1.3.0 (2026-12-07)
 
 What an org notices: a viewer space that opens Word, Excel and PowerPoint files in the browser, a

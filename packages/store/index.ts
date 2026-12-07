@@ -12,6 +12,9 @@
  * Tamari's loopback broker, or the hosted app's per-call token. There is no
  * password anywhere — a call with no broker configured throws.
  *
+ * A workspace without a database (Tamari Desktop's local mode) keeps the same
+ * records and history in a SQLite file instead (local.ts): no code changes needed.
+ *
  * Collections are global: a collection written by one space is readable from
  * every other space. `space` on a record only says who wrote it.
  *
@@ -175,9 +178,7 @@ export function collection<T = unknown>(name: string, options: { space?: string 
     return toRecord<T>(data)
   }
 
-  return {
-    name,
-
+  const remote = {
     async get(key: string): Promise<StoredRecord<T> | null> {
       const supabase = await client()
       const { data, error } = await supabase
@@ -288,6 +289,31 @@ export function collection<T = unknown>(name: string, options: { space?: string 
       if (error) throw new Error(`[@tamari/store] restore ${name}/${key}: ${error.message}`)
       if (!data) throw new Error(`[@tamari/store] restore ${name}/${key}: there is no version ${version}.`)
       return put(key, data.data as T)
+    }
+  }
+
+  // A workspace without a database (local mode) keeps its records in a SQLite file the shell names
+  // per call, so this is decided on each call, not when the collection is made.
+  async function store(): Promise<typeof remote> {
+    const file = env('TAMARI_LOCAL_STORE')
+    if (!file) return remote
+    const { localCollection } = await import('./local')
+    return localCollection<T>(file, name, currentSpace(options.space), env('TAMARI_CALLER_ID') ?? null)
+  }
+
+  return {
+    name,
+    get: async (key: string) => (await store()).get(key),
+    list: async (list?: ListOptions) => (await store()).list(list),
+    put: async (key: string, value: T) => (await store()).put(key, value),
+    putMany: async (entries: { key: string; data: T }[]) => (await store()).putMany(entries),
+    remove: async (key: string) => (await store()).remove(key),
+    history: async (key: string, history?: HistoryOptions) => (await store()).history(key, history),
+    restore: async (key: string, version: number) => {
+      if (!Number.isInteger(version) || version < 1) {
+        throw new Error(`[@tamari/store] restore ${name}/${key}: ${String(version)} is not a version number.`)
+      }
+      return (await store()).restore(key, version)
     }
   }
 }

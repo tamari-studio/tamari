@@ -12,6 +12,13 @@ There are two kinds:
 
 ## Add one
 
+In the app: **Browse templates** in the sidebar (or Settings → Organisation, "From a template"),
+the Community group, then a space, its name and address, and **Add space**. It shows where the app
+can build a new space itself: Tamari Desktop and the self-hosted (Compose) install, for admins and
+owners. The first community space asks for a yes for the whole workspace, because the code comes
+from outside the company; it is kept as `"allowCommunitySpaces": true` in the org's `spaces.json`.
+A blueprint adds its placeholder page and `SPACE.md`, for your coding agent to build from.
+
 In a clone of this repo:
 
 ```sh

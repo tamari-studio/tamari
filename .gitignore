@@ -30,3 +30,8 @@ community/**/bun.lock
 
 # local mode under `bun run dev` (TAMARI_LOCAL=1): the shell state and the store, on this machine only
 /.tamari-local/
+
+# build status and rebuild requests of `bun run dev` and the Compose install (app/server/build-status.ts)
+/.build-status.json
+/.build-status.json.tmp
+/.rebuild-request

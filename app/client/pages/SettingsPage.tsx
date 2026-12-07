@@ -9,7 +9,7 @@ import type { Space, SpaceTheme } from '../../lib/types'
 import { hasAtLeast } from '../../vendor/dto-core/tier'
 import { ConnectAi } from '../components/ConnectAi'
 import { useLocal } from '../lib/local'
-import { SamplePicker, useSamples } from '../components/SamplePicker'
+import { SamplePicker, SamplesDialog, useSamples } from '../components/SamplePicker'
 import { useConfirm } from '../components/ConfirmDialog'
 import { ICONS, spaceIcon } from '../lib/icons'
 import {
@@ -262,36 +262,47 @@ function SpaceName({ space, onDelete, checking }: { space: Space; onDelete?: () 
 }
 
 // A new top-level space: only a name and an icon, no code of its own. Its tabs hold views from any
-// space, and it gets subspaces like the others.
+// space, and it gets subspaces like the others. Or one from a template, where the app can add spaces.
 function AddSpace() {
   const create = useCreateSpace()
+  const templates = useSamples().data?.available === true
+  const [templatesOpen, setTemplatesOpen] = useState(false)
   const [name, setName] = useState('')
   const [symbol, setSymbol] = useState<string | null>(null)
   const trimmed = name.trim()
   return (
-    <form
-      className="flex items-center gap-2 border-t pt-4"
-      onSubmit={event => {
-        event.preventDefault()
-        if (!trimmed) return
-        create.mutate(
-          { name: trimmed, symbol },
-          {
-            onSuccess: () => {
-              toast(`Added ${trimmed} to the sidebar`, 'success')
-              setName('')
-              setSymbol(null)
+    <>
+      <form
+        className="flex items-center gap-2 border-t pt-4"
+        onSubmit={event => {
+          event.preventDefault()
+          if (!trimmed) return
+          create.mutate(
+            { name: trimmed, symbol },
+            {
+              onSuccess: () => {
+                toast(`Added ${trimmed} to the sidebar`, 'success')
+                setName('')
+                setSymbol(null)
+              }
             }
-          }
-        )
-      }}
-    >
-      <SymbolPicker space={{ name: trimmed || 'the new space', folder: null }} symbol={symbol} onPick={setSymbol} />
-      <Input value={name} onChange={event => setName(event.target.value)} maxLength={80} placeholder="New space name" aria-label="Name of the new space" className="flex-1" />
-      <Button type="submit" size="sm" disabled={!trimmed || create.isPending}>
-        Add space
-      </Button>
-    </form>
+          )
+        }}
+      >
+        <SymbolPicker space={{ name: trimmed || 'the new space', folder: null }} symbol={symbol} onPick={setSymbol} />
+        <Input value={name} onChange={event => setName(event.target.value)} maxLength={80} placeholder="New space name" aria-label="Name of the new space" className="flex-1" />
+        <Button type="submit" size="sm" disabled={!trimmed || create.isPending}>
+          Add space
+        </Button>
+        {templates && (
+          <Button type="button" size="sm" variant="outline" onClick={() => setTemplatesOpen(true)}>
+            From a template
+          </Button>
+        )}
+      </form>
+      {/* Outside the form: a submit inside the dialog would bubble through the portal and add a space here too. */}
+      <SamplesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />
+    </>
   )
 }
 
@@ -356,12 +367,13 @@ function Spaces() {
   )
 }
 
-// Only where the app can add spaces itself (the self-hosted install): elsewhere nothing shows.
+// Without a database there is no Spaces section (and its "From a template"): the templates show here
+// instead, where the app can add spaces itself (the self-hosted install, Tamari Desktop).
 function SampleSpaces() {
   const samples = useSamples()
   if (!samples.data?.available) return null
   return (
-    <Section title="Templates" description="Starter spaces for common kinds of work, each with example rows. They become your company's own spaces.">
+    <Section title="Templates" description="Start a space from a template. It becomes your company's own space, to change as you like.">
       <SamplePicker />
     </Section>
   )
@@ -423,7 +435,7 @@ export function SettingsPage({ tab }: { tab: 'personal' | 'organisation' }) {
           <WorkspaceName />
           <Appearance />
           {!noDatabase && <Spaces />}
-          <SampleSpaces />
+          {noDatabase && <SampleSpaces />}
         </>
       ) : (
         <div className="flex flex-col items-center gap-1 p-6 text-center text-sm">

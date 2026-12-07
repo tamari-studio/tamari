@@ -52,8 +52,8 @@ function WelcomeDialog({ state, onDone }: { state: WelcomeState; onDone: (saved:
       <Dialog open onOpenChange={open => !open && onDone(true)} disablePointerDismissal>
         <DialogContent showCloseButton={false} className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Start with sample spaces</DialogTitle>
-            <DialogDescription>Pick the ones that fit your company. Each comes with example rows you can remove later.</DialogDescription>
+            <DialogTitle>Start from a template</DialogTitle>
+            <DialogDescription>Pick one that fits your company. You can add more later from Browse templates in the sidebar.</DialogDescription>
           </DialogHeader>
           <SamplePicker onDone={() => onDone(true)} skip="Skip for now" />
         </DialogContent>

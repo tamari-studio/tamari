@@ -498,6 +498,13 @@ folder name and `--vault <folder>` to also copy five starter notes (how we work,
 decision log) into a vault. After that the space is yours to change. Details are in
 [template/README.md](../template/README.md).
 
+Admins and owners can also add one from the app: **Browse templates** in the sidebar, or Settings →
+Organisation → "From a template". It lists the starters and the community spaces in two groups; a
+template opens its details (what it does, its views) and asks the name and address of
+the copy. The app offers it where it can build a new space itself: the Compose install (one commit
+per space) and Tamari Desktop or `bun run dev` with the spaces folder's own `spaces.json` (the copy
+is taken out again when it doesn't build). Not on Vercel. `app/server/samples.ts` has the details.
+
 ### Community spaces
 
 `community/` holds more spaces, cleaned of everything that belonged to the team they came from:

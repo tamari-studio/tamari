@@ -121,7 +121,7 @@ const OWN = [
   /^\/api\/tabs\/[^/]+(\/move)?$/
 ]
 // Public in every mode, and no database behind them.
-const PUBLIC = [/^\/api\/samples\/[^/]+\/image$/]
+const PUBLIC = [/^\/api\/samples\/[^/]+\/[^/]+\/image$/]
 
 const TABS_MAX = 500
 const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0

@@ -26,13 +26,14 @@ export const COMMUNITY = join(import.meta.dir, '..', 'community')
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
 // The shell's own pages: a space with one of these addresses could not be opened.
-const SHELL_PAGES = new Set(['api', 'assets', 'connectors', 'files', 'members', 'proposals', 'settings', 'shared-data', 'space-access', 'usage', 'widgets'])
+export const SHELL_PAGES = new Set(['api', 'assets', 'connectors', 'files', 'members', 'proposals', 'settings', 'shared-data', 'space-access', 'usage', 'widgets'])
 // template.json describes the template to this command; it is not part of the space.
 const NOT_COPIED = new Set(['template.json', 'node_modules', '.DS_Store'])
 const IMAGE = /^[a-z0-9][a-z0-9._-]*\.(png|webp)$/
 
 // `image`: a picture of the space for the sample-space picker, a file next to template.json (never copied).
-export type Template = { type: string; title: string; space: string; job: string; notes: string[]; image?: string }
+// `blueprint`: the space is a SPACE.md for a coding agent to build, with a placeholder view (community/README.md).
+export type Template = { type: string; title: string; space: string; job: string; notes: string[]; image?: string; blueprint?: true }
 
 /** Whether a template file (`rel`, from the template's folder) goes into the space: not template.json, its image or installs. */
 const copied = (template: Template, rel: string): boolean => !rel.split('/').some(part => NOT_COPIED.has(part)) && rel !== template.image
@@ -59,7 +60,7 @@ export function starterNotes(type: string, templates = TEMPLATES): string[] {
 }
 
 /** The folder that holds the spaces: `<templates>/spaces/`, or the community folder itself. */
-const spacesIn = (templates: string, community: boolean) => (community ? templates : join(templates, 'spaces'))
+export const spacesIn = (templates: string, community: boolean) => (community ? templates : join(templates, 'spaces'))
 
 export function listTemplates(templates = TEMPLATES, community = false): Template[] {
   const dir = spacesIn(templates, community)
@@ -71,13 +72,14 @@ export function listTemplates(templates = TEMPLATES, community = false): Templat
       const meta = JSON.parse(readFileSync(join(dir, type, 'template.json'), 'utf8')) as Partial<Template>
       // Only a plain file name that is there: the picker serves it, so it never points elsewhere.
       const image = typeof meta.image === 'string' && IMAGE.test(meta.image) && existsSync(join(dir, type, meta.image)) ? meta.image : undefined
-      return { type, title: meta.title ?? type, space: meta.space ?? type, job: meta.job ?? '', notes: starterNotes(type, templates), ...(image ? { image } : {}) }
+      const blueprint = existsSync(join(dir, type, 'SPACE.md'))
+      return { type, title: meta.title ?? type, space: meta.space ?? type, job: meta.job ?? '', notes: starterNotes(type, templates), ...(image ? { image } : {}), ...(blueprint ? { blueprint: true as const } : {}) }
     })
 }
 
 /** The files addTemplate() writes for `template` into a space folder, relative to that folder. */
-export function copiedFiles(template: Template, templates = TEMPLATES): string[] {
-  return files(join(templates, 'spaces', template.type)).filter(rel => copied(template, rel))
+export function copiedFiles(template: Template, templates = TEMPLATES, community = false): string[] {
+  return files(join(spacesIn(templates, community), template.type)).filter(rel => copied(template, rel))
 }
 
 /**
@@ -114,9 +116,10 @@ export type Added = { template: Template; folder: string; id: string; slug: stri
 
 /**
  * Copies the template's space into `target` and lists it last in spaces.json. With `vault`, also
- * copies the starter notes into that vault folder. Everything is checked before anything is written.
+ * copies the starter notes into that vault folder. With `name`, the copy is called that (its
+ * .workspace.json) instead of the template's space name. Everything is checked before anything is written.
  */
-export function addTemplate(type: string, target: Target, options: { as?: string; vault?: string; templates?: string; community?: boolean } = {}): Added {
+export function addTemplate(type: string, target: Target, options: { as?: string; vault?: string; templates?: string; community?: boolean; name?: string } = {}): Added {
   const community = options.community ?? false
   const templates = options.templates ?? (community ? COMMUNITY : TEMPLATES)
   const all = listTemplates(templates, community)
@@ -143,6 +146,11 @@ export function addTemplate(type: string, target: Target, options: { as?: string
 
   const from = join(spacesIn(templates, community), type)
   cpSync(from, dest, { recursive: true, errorOnExist: true, force: false, filter: src => src === from || copied(template, relative(from, src)) })
+  if (options.name !== undefined) {
+    const meta = spaceMetaFile(dest)
+    const current = existsSync(meta) ? (JSON.parse(readFileSync(meta, 'utf8')) as Record<string, unknown>) : {}
+    writeFileSync(meta, `${JSON.stringify({ ...current, name: options.name }, null, 2)}\n`)
+  }
   json.spaces.push({ folder, id, slug })
   writeFileSync(target.file, `${JSON.stringify(json, null, 2)}\n`)
 
@@ -159,6 +167,12 @@ export function addTemplate(type: string, target: Target, options: { as?: string
     }
   }
   return { template, folder, id, slug, notes }
+}
+
+/** A space folder's .workspace.json, in whichever of .tamari/ or .miso/ it has. */
+function spaceMetaFile(space: string): string {
+  const dir = SPACE_DIR_NAMES.find(name => existsSync(join(space, name))) ?? SPACE_DIR_NAMES[0]
+  return join(space, dir, '.workspace.json')
 }
 
 function option(args: string[], name: string): string | undefined {

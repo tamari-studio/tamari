@@ -355,7 +355,7 @@ export function Sidebar({ spaces }: { spaces: Space[] }) {
             <NavRow active={route.page === 'files'} onClick={() => navigate('/files')} icon={<IconFolder size={16} stroke={1.75} className="mx-0.5" />} label="Files" collapsed={collapsed} />
           )}
           <NavRow active={route.page === 'connectors'} onClick={() => navigate('/connectors')} icon={<IconPlug size={16} stroke={1.75} className="mx-0.5" />} label="Connectors" collapsed={collapsed} tour="connectors" />
-          {canManageMembers && (
+          {canManageMembers && !noDatabase && (
             <>
               <NavRow active={route.page === 'members' || route.page === 'space-access'} onClick={() => navigate('/members')} icon={<IconUsers size={16} stroke={1.75} className="mx-0.5" />} label="People & access" collapsed={collapsed} tour="members" badge={waiting} />
               <NavRow active={route.page === 'usage'} onClick={() => navigate('/usage')} icon={<IconChartBar size={16} stroke={1.75} className="mx-0.5" />} label="Usage" collapsed={collapsed} tour="usage" />
@@ -531,7 +531,7 @@ export function MobileNav({ label, spaces }: { label: string; spaces: Space[] })
           {desktop && <DropdownMenuItem onClick={toggleAgentChat}>Chat with the agent</DropdownMenuItem>}
           <DropdownMenuItem onClick={() => navigate('/connectors')}>Connectors</DropdownMenuItem>
           <DropdownMenuItem onClick={() => navigate('/shared-data')}>Data map</DropdownMenuItem>
-          {canManageMembers && (
+          {canManageMembers && !noDatabase && (
             <>
               <DropdownMenuItem onClick={() => navigate('/members')}>People & access{waiting > 0 && ` (${waiting} waiting)`}</DropdownMenuItem>
               <DropdownMenuItem onClick={() => navigate('/usage')}>Usage</DropdownMenuItem>

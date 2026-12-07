@@ -37,6 +37,7 @@ import { hasAtLeast } from '../../vendor/dto-core/tier'
 import { useQuery } from '@tanstack/react-query'
 import { useDesktop } from '../components/AgentChat'
 import { api } from '../lib/http'
+import { useLocal } from '../lib/local'
 import { useConnectors, useCreateConnector, useDeleteConnector, useMe, useSignInKinds, useStartConnect, useUpdateConnector, useWorkspace } from '../lib/queries'
 import { topLevel } from '../lib/subspaces'
 import { toast } from '../lib/toast'
@@ -475,6 +476,9 @@ export function WorkspaceDatabase() {
   const [secretKey, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const saved = env.data
+  // No database at all (lib/local.ts), as every new workspace starts: not a local one in Docker that is down.
+  const local = useLocal()
+  const none = local.asOwner && local.status?.home === 'local'
   useEffect(() => setUrl(saved?.url ?? ''), [saved?.url, open])
   // Keys apply when the workspace starts: save, then start it again on the new database.
   const apply = async (body: unknown, done: string) => {
@@ -505,11 +509,11 @@ export function WorkspaceDatabase() {
           <h3 className="truncate text-sm font-medium">Workspace database</h3>
           <p className="text-xs text-muted-foreground">Supabase</p>
         </div>
-        {saved && <StatusBadge state={host ? 'connected' : 'inactive'} label={host ? 'Connected' : 'Local'} />}
+        {saved && <StatusBadge state={host ? 'connected' : 'inactive'} label={host ? 'Connected' : none ? 'None' : 'Local'} />}
       </div>
       <p className="text-sm text-muted-foreground">Where this workspace keeps its members, tabs and shared data.</p>
       <div className="mt-auto flex items-center justify-between gap-2">
-        <span className="truncate text-xs text-muted-foreground">{env.isError ? "Couldn't read its settings" : env.isPending ? '' : host || 'A local database in Docker'}</span>
+        <span className="truncate text-xs text-muted-foreground">{env.isError ? "Couldn't read its settings" : env.isPending ? '' : host || (none ? 'No database: tabs and layouts are kept on this Mac' : 'A local database in Docker')}</span>
         <Button variant="outline" size="sm" aria-label="Manage the workspace database" disabled={!saved} onClick={() => setOpen(true)}>
           Manage
         </Button>
@@ -522,8 +526,8 @@ export function WorkspaceDatabase() {
               Workspace database
             </DialogTitle>
             <DialogDescription>
-              Connect a hosted Supabase project to this workspace. Without one, it runs a local database in Docker. Saving restarts the
-              workspace.
+              Connect a hosted Supabase project to this workspace. Without one, it runs {none ? 'with no database, on this Mac' : 'a local database in Docker'}.
+              Saving restarts the workspace.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -543,8 +547,8 @@ export function WorkspaceDatabase() {
             <p className="text-xs text-muted-foreground">The keys are saved on this Mac, in {saved?.file ?? "the workspace's .env"}.</p>
             <DialogFooter>
               {saved?.url && (
-                <Button type="button" variant="outline" disabled={busy} onClick={() => void apply({ clear: true }, 'Back to the local database. Restarting the workspace…')}>
-                  Use the local database
+                <Button type="button" variant="outline" disabled={busy} onClick={() => void apply({ clear: true }, 'Disconnected. Restarting the workspace…')}>
+                  Disconnect
                 </Button>
               )}
               <Button type="submit" disabled={busy || !url.trim()}>

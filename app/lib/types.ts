@@ -270,7 +270,22 @@ export type WelcomeDepartment = { id: string; name: string }
 export type WelcomeState = { needed: boolean; name: string | null; departments: WelcomeDepartment[]; newTeam: boolean; samples: boolean; position: boolean }
 export type WelcomeInput = { name: string; departmentIds: string[]; position?: string; newTeam?: string }
 // A starter template the company can add as a space (server/samples.ts). image: it has a picture.
-export type SampleSpace = { type: string; title: string; space: string; job: string; image: boolean; added: boolean }
+// Where a template comes from. Later an org's own templates join as a third source, and a community
+// space may carry its maker; the picker groups by source, so neither changes its shape.
+export type SampleSource = 'starter' | 'community'
+// `blueprint`: a SPACE.md for a coding agent to build, with a placeholder view. `views`/`widgets`: file names.
+export type SampleSpace = {
+  source: SampleSource
+  type: string
+  title: string
+  space: string
+  job: string
+  image: boolean
+  added: boolean
+  blueprint: boolean
+  views: string[]
+}
+export type SamplesList = { available: boolean; communityAllowed: boolean; spaces: SampleSpace[] }
 // `joined` is false when the person picked departments but an admin still has to place them.
 export type WelcomeResult = { name: string; joined: boolean }
 
